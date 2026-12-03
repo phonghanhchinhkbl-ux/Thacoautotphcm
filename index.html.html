@@ -1,0 +1,3297 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hệ thống Quản lý Phiếu Đề Xuất & Đề Nghị Thanh Toán - THACO AUTO</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Inter cho giao diện điều khiển -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- React 18 & Babel Standalone để chạy độc lập trên mọi trình duyệt -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    @media print {
+      @page {
+        size: A4 portrait;
+        margin: 0;
+      }
+      body {
+        background: #fff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .print-only-container {
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #fff !important;
+      }
+      .a4-sheet {
+        box-shadow: none !important;
+        border: none !important;
+        margin: 0 !important;
+        width: 210mm !important;
+        min-height: 296mm !important;
+        page-break-after: avoid;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    // Component Icon gọn nhẹ dùng Lucide SVG
+    const Icon = ({ name, className = "w-4 h-4" }) => {
+      const spanRef = useRef(null);
+      useEffect(() => {
+        if (spanRef.current && window.lucide) {
+          spanRef.current.innerHTML = '';
+          const i = document.createElement('i');
+          i.setAttribute('data-lucide', name);
+          i.setAttribute('class', className);
+          spanRef.current.appendChild(i);
+          window.lucide.createIcons({ root: spanRef.current });
+        }
+      }, [name, className]);
+      return <span ref={spanRef} className="inline-flex items-center justify-center shrink-0"></span>;
+    };
+
+    // Khóa lưu trữ cục bộ
+    const STORAGE_KEYS = {
+      ENTITIES: 'thaco_standalone_entities_v1',
+      DOCUMENTS: 'thaco_standalone_documents_v1',
+      CURRENT_USER: 'thaco_standalone_user_v1',
+      REGISTERED_USERS: 'thaco_standalone_users_list_v1',
+      STAFF_PERMISSIONS: 'thaco_standalone_staff_perms_v1',
+      WORKSPACE_ID: 'thaco_standalone_workspace_id_v1'
+    };
+
+    const syncChannel =
+      typeof BroadcastChannel !== 'undefined'
+        ? new BroadcastChannel('thaco_auto_realtime_sync')
+        : null;
+
+    const CLOUD_SYNC_ENDPOINT = 'https://jsonblob.com/api/jsonBlob';
+
+    const readStorage = (key, fallback) => {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch {
+        return fallback;
+      }
+    };
+
+    const writeStorage = (key, value) => {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch {
+        // Bỏ qua nếu bộ nhớ đầy
+      }
+    };
+
+    // Danh sách 4 pháp nhân chuẩn đã tra cứu đầy đủ Địa chỉ & Mã số thuế
+    const DEFAULT_ENTITIES = [
+      {
+        id: 'thaco_hcm',
+        name: 'Công ty TNHH THACO AUTO TP.HCM',
+        address: '40C Xa lộ Hà Nội, Khu phố Hiệp Thắng, Phường Đông Hòa, Thành phố Hồ Chí Minh',
+        taxCode: '3703030236',
+        defaultRecipient: 'Ban lãnh đạo THACO AUTO TP.HCM'
+      },
+      {
+        id: 'dieu_bang',
+        name: 'CÔNG TY TNHH MỘT THÀNH VIÊN THƯƠNG MẠI SẢN XUẤT DIỆU BẰNG',
+        address: 'C11/1A Ấp 3, Xã Tân Nhựt, Thành phố Hồ Chí Minh',
+        taxCode: '0302100434',
+        defaultRecipient: 'Ban lãnh đạo CÔNG TY TNHH MTV TM SX DIỆU BẰNG'
+      },
+      {
+        id: 'phu_nhuan',
+        name: 'CÔNG TY CỔ PHẦN DỊCH VỤ PHÚ NHUẬN',
+        address: 'Số 07 Hoàng Minh Giám, Phường Đức Nhuận, Thành phố Hồ Chí Minh',
+        taxCode: '0302416364',
+        defaultRecipient: 'Ban lãnh đạo CÔNG TY CỔ PHẦN DỊCH VỤ PHÚ NHUẬN'
+      },
+      {
+        id: 'thaco_tayninh',
+        name: 'CÔNG TY TNHH THACO AUTO TÂY NINH',
+        address: 'Đường Hùng Vương, Khu phố Thanh Bình A, Phường Gò Dầu, Tỉnh Tây Ninh',
+        taxCode: '3901323386',
+        defaultRecipient: 'Ban lãnh đạo CÔNG TY TNHH THACO AUTO TÂY NINH'
+      }
+    ];
+
+    // Hàm tiện ích tiền tệ & ngày tháng
+    const formatCurrency = (val) => {
+      if (val === null || val === undefined || val === '') return '0';
+      const num = Number(String(val).replace(/[^\d]/g, ''));
+      if (isNaN(num)) return '0';
+      return num.toLocaleString('vi-VN');
+    };
+
+    const parseCurrency = (val) => {
+      if (!val) return 0;
+      const num = Number(String(val).replace(/[^\d]/g, ''));
+      return isNaN(num) ? 0 : num;
+    };
+
+    const readNumberToVietnameseWords = (number) => {
+      const num = Math.floor(Math.abs(Number(number) || 0));
+      if (num === 0) return 'Không đồng';
+
+      const units = ['', ' ngàn', ' triệu', ' tỷ', ' ngàn tỷ', ' triệu tỷ'];
+      const digits = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
+
+      const readThreeDigits = (threeDigits, showZeroHundred) => {
+        let hundred = Math.floor(threeDigits / 100);
+        let ten = Math.floor((threeDigits % 100) / 10);
+        let unit = threeDigits % 10;
+        let res = '';
+
+        if (hundred > 0 || showZeroHundred) {
+          res += digits[hundred] + ' trăm';
+          if (ten === 0 && unit > 0) res += ' lẻ';
+        }
+
+        if (ten > 1) {
+          res += ' ' + digits[ten] + ' mươi';
+          if (unit === 1) res += ' mốt';
+          else if (unit === 4) res += ' tư';
+          else if (unit === 5) res += ' lăm';
+          else if (unit > 0) res += ' ' + digits[unit];
+        } else if (ten === 1) {
+          res += ' mười';
+          if (unit === 5) res += ' lăm';
+          else if (unit > 0) res += ' ' + digits[unit];
+        } else if (ten === 0 && unit > 0) {
+          res += ' ' + digits[unit];
+        }
+
+        return res.trim();
+      };
+
+      let str = String(num);
+      let groups = [];
+      while (str.length > 0) {
+        groups.unshift(Number(str.slice(-3)));
+        str = str.slice(0, -3);
+      }
+
+      let result = '';
+      for (let i = 0; i < groups.length; i++) {
+        const g = groups[i];
+        if (g > 0) {
+          const showZeroHundred = i > 0;
+          const chunk = readThreeDigits(g, showZeroHundred);
+          const unitName = units[groups.length - 1 - i] || '';
+          result += (result ? ' ' : '') + chunk + unitName;
+        }
+      }
+
+      result = result.trim();
+      if (!result) return 'Không đồng';
+      return result.charAt(0).toUpperCase() + result.slice(1) + ' đồng';
+    };
+
+    const formatDateDMY = (isoDate) => {
+      if (!isoDate) return '';
+      const parts = isoDate.split('-');
+      if (parts.length !== 3) return isoDate;
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    };
+
+    const formatVietnameseSignDate = (isoDate) => {
+      if (!isoDate) {
+        const now = new Date();
+        return `Ngày ${String(now.getDate()).padStart(2, '0')} tháng ${String(
+          now.getMonth() + 1
+        ).padStart(2, '0')} năm ${now.getFullYear()}`;
+      }
+      const parts = isoDate.split('-');
+      if (parts.length !== 3) return isoDate;
+      return `Ngày ${parts[2]} tháng ${parts[1]} năm ${parts[0]}`;
+    };
+
+    const getTodayISO = () => {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    };
+
+    // Logo THACO AUTO gốc trích xuất từ file Excel
+    const THACO_LOGO_BASE64 =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAX4AAABbCAYAAAEDy95bAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAAIdUAACHVAQSctJ0AABBaSURBVHhe7d0LsB1FmQfwSZCHVty1FB+wtbIqapWU5Vooug+8KyLBcHOm++ReQMBK8VSBElxBcFe8CuuDAqKBeHOne24CJPIIkRQRBFZRAZEyirqCRaGCCluou+IioITn7PRM9z09PV/PzHndnCT/X9W/zjndX39nOBnmnvcJAGAbWHFPos8NQTtOSjHc8+ayOW+yZOYdpTHjrFvyy0w8lV225+x6XxozxVQD36mhLh8iX6ovFeePv8a/tmpMsc/XqmrmjrnZd+XupTFlYk1nvS9m3qDmAQAAthl1P4jJ5frSELh/+ey/fuY8NV4Vm7kvpNhzdr0JNd6IXUg1sE8nVy2au2zYl+3z5n4Qj3+RjfvqmpyvVNWAmjPjvmQ1a8/O7gvZ4yzeXLhsuOepGgAAAACo4d6R8sVVN86jzXokx+TFc3NujHb8UGnOxOfcO5Ms59z2bKnOt9aM10VpxW8l51Ra4kNZzcCYxjYzxuSXC6mqDWdOKMybhxPmso3HD2Qx81y8U890+NaeujnRibLLbp1vHTXeTa3iG+8L1dR3RfZ4GL9n7jIVxT5vs+tUePwZPdNh5mxHr0+ytK7YW4/k7FpqnUKNd1Or+Mb70o43ZLFRY4oZ5/GR3hrFnuPyjvR8vuEqXDwfhPLj2ZzBxK8LNSphdJ6ezRV6ilPmLrsZi/bMatzxUP5LNm4zcxQubk7nitvE5e16FgAAAAAAAAAABkW91cVku5I/SVV8AsmXgmQBOe6tT9lzdsLoA7qiokbcrSvKzHP9qo6L4pNfZr3LjNelrrYvw7zxuXhCj9b/xzatcan3R6mc8Y17yDrfWjM+iAwM1dCM1b3IYl+umrOZF1gUXw2TN2XjLLpBj3SYF1kUJvJXuewevp7ueEvwfExcoEdyvvVK1VxPqIZmzBdlPHp14XJbLilets77+Gq4PCcbd2989cY6leOuWqZHyj18Pd3xkb/xC5zDjjlPxZ53Nanh4sFsnMmNeiQIJta9ce7VLVsoVtb2VO9DVWNc/lKPbMc3PotPo2tSZly9gmXOU7FrfbGpd2Nmn06ZWphe/4V0vbWNVGy+G5/Jn5fW2eFyq64cAOqlNd/LbWbcN6/Yc2qP4/KZ9HJn40N5VzZncDFdmFfh8X16NsfiFel4p685T0XJd47OGJdXZ+O2w1YfkM0xeYwe6eCzb0l7PJLOW9sk/5weBsd0BQAAAAAAAAAAAAAAAAAAAMDOKVkQrLrvokIAdnhTyW7BF36UFMLi57L3FcEQdfPu8qapRLz7z6ctflKqNfHh0e/I+iZh8iTdRb2Bjq5pmqb+7dtvCz55a1JI015N6wy3vt8oS1f/EznXNDy+JOszctwN9Wlal2m48zPx20JNGJ9RuKwyuWEXXd3h1nDxOT1TdnD016V6xR1TeedFL8zmKAd96ZXlNeJcPet3+o3TwUdvTApR3ifeUOoXrn1JNmdza+o0qZ97u7GJ87ZjV6E2TdXnjxQuRWnNSGq6kW5dt3GFMv+Tb8LE4XqmfF32Tml/R5lJL9we9s9H+JhPgJhQH8OxnfjVXwUf2pQU4rL7qbjfq+bO12lS3+/O30Qva+Zd041067qNzZ1rxe8ODlv9N4W4NSw9Uiq97Pxja/cIJtL/gUwUt8dSuW82XoVFnyqsqdr5l1/xbLD8yqQQH7unijpyGu5ctWZ/cbHza003smldpuJujzveTbj8tLcHk9empzOlMPFkelqsVbjYVBrnUn2zZbmHCvXJqXHPh1+OuCwpxXB7+GI+kkbNMXF/KWSd/ETWw9Xvzq/C5dfS0/LtFIrr09Ny/UhqupFN6zKend8de+/0K7LxKqF4qrBGfVJs/2jXwlg3acXv0p3VXa8tZE2TMPGvukvRstmkEPXlmAbVpyrq08sKix8l56vSmnlHtpbS7c6vFOq7DAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABALy657/ziV5T/Yj89A7CDW3FPUgi+0Al2Cl+465nCd/N/9gf5zh/G/m+YhgGwvzpuEKnTTX27h+92nJzaLWDx0+Q6X7h4UK/uYNFxZG1dQnGg7tDMeXfsE5x7Z1KI3c+Hx9ON6gy7dhCxVf2Ogi9c/Emv3oaoDesndbqpd2tNuLxNV5RR9U1jMPFJcr5plqzaR3eq5/4wxcdvebbQi8uf6sqiUdn5qblusk1RG9RP6jSt59FjpVo7FCYvI2ubxqDmuk0TZ37zrOCsW5JC2Oz7GvUahZ1/8cxe5Fw3YfKYrNdIYfFvChvpY9dU1RlN6semXlCqC+V5hctc/EFXd9jzJvuftKueLeNx8SeMmDgzG7fHVEKxMhv3acd3ltY04f4qy0e+/oNs3O3Vjrdm47Z+d36fpnVKOz6tVN+K99azZdS/K5ff0bMjpNedn8kvV8atp7g17Zl3k+P7rtw9Gzfc+UNnX65naK3pt6Y70QNzMb/J5fZpots1p153f3Dq5qQQ4z2XvKzUz70rNQo7P5e3F2rVv28dJj9cWNOOH9IzI6TXnb/buMam9vDWhGKxd06pmutGL326XeP+JNEHv3qGnsm5/dyeI3Hkl3cVatnM6/RMNXsNdn6LO8/iQ/RMzp0PZ96sZ8pzveqlTzdrjr16a3D8NUkhJVMLSz1D+TE9iZ1/qLbFzt+KX1yad3+PqxW/rVRj+Mar2L/HpX6fS+mlT9M149GLSr/HdfS6vfRskfplQ1/fkdz55QF6xq/8yzk70M5fp6qe+m2rJgmjk7P1pXH5wWzcZ5nYr1DP5R+zcXtMpYmma45en+7sTqq4fbn4WTbu7vxczGbjPnatik/TOoXFslDL5F/0jB8TtxbW8PiHemaEzPfOz2bfX5rrJgoX3yyNM6n+O8o/jsblxvS0WOvb+VVYfFV6Wu4Txjemp+V6yhHrDiz9GJ16UU7hzrNZVVF3idSLadSc+2N0+Q/plet8mtYprZnyX2EWPZKelm+nLPL36WmxnsvVutsIme+d3x1Xfx6ruPVcbMh+MtQd7yZsNn/O2fz0f69h8eNZH9fEmsRJ5ylMqk9VelljwuS92XqKW1vHre82I2k+d34mLifHq6j759QaLp4ojTeNQT0f3U0oPL609GuM6rdxFSa+RfapyviFe2Y/jk3N1aVKN7UKj84orWkaJq/TXUZMfp9yw1x87JqqOoOqd8fGVi3KxutweUVhnfktXoWLS9M/sw+l4/QNnyWdV3dnDva8MKOeaVJvpeDxVnq9jnrBjcU3BUvFa/TKMns7VUK5Xs+U55rGUM94qfv8VI0JF5/R1dXcdU0xcX762OvX6Rr6NpqLus2ji/UqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABo4It3Lw4uvjepzOe2PKyrAQBgu3b+j1cGF/wkqcwp1z8etOMkCOWjwdjUHnolwHaGRWMBj6KRTr+onnZ61YpfTPajcujK3fWq3u0f7Rq017w+YPKkNNcGYXR3dhDqNWo9k5el2zcZjEevTq9hQX5FjSwIlsT7pLdBK2hF64K2/CF5Hd0kjJ7M+qjbqxUdHPCZvfR1Dd+5W64N/mNLUpkTNj5b2uZeDv6hPKqwb7jpF9VzlFJlPNozCMWBAZcXpfvCltLt3Uu4/HHAxEx63ZNBuPrv9DXt5Lg4hbyxRil9SRaQPe30ojX9xvS2e57sR4XJ54L27Gv16u6w+FGy5zCi/ptYdJW+5jImvkWuG2bUNoXi83oLBu9Tt/93MHVHUpkjLnvMv21r/153aobH02Qvk35RPUcprpY8m6wbdri8XW/BTggH/u77t9N7ulSfJjlsuvnBvzV7MNljvmJ709RuZM18hokn9dYMzie+/WiapDITs+kjEWJ77CwVB+mO9XDg7+DiZ2TNfIWJp9JHbS/QW7MTaclj04dAv+sqTJQf8tqh1lSF6mGnLwM+8IfRB8geJqF8PL2H/jQ5ZxLGTHerxuTPyfVu8ut7OH1o/MtG4fEDtf+GKmHU2U4mN5I1bnj8THrafFtUePy/2T1nqp8bPnOo3qL+nLxhUfDRm58KPnZz4s9NzwcfuX7/rJ7LP5LbYyeUn85q62zrAz/1/6A34v/IHiZcPEGvq4gxHv8D2ZOM/H1pv6nOw432cRUuhd4iqMTi35A3oEm3qB52+jLAA/9ScTy53k5mcpd0Z9pKzpuE4vS81mshuc4OE7fq2t6w6DiyrwkTZ+rK+n8jJr+hK3s3mT6q4PGfyf4mXGzS1f057YakNidtfpGuzrHoBnKb7ISz63W137Y+8HejJTjZYy7iAl3ZPRZLuqeVYGqhru4dV38IiN4mXP5UV0Kl+T7wDztNtKKIXGui7rW6O6l6GEnVmvD4El1ZNrlqEbnGznyirt+OeqF3EJi4kOxvog6+/Thx0z8GJ1+X1OTpYOLqF+oVRUzG5HbZCeW9upqGA3+uLe+ie87lXbqyP2rfpPubPKQrodLOduAP5ZXkOhMmfqsry3hc/VRWGH1XVxZtbwf+Q+RLdWV/uDyH7G/Sz4H/hGvC4MSNSWVO2PgHXe3HxOHkttlRT5H43iWFA3+u7sDPZl6nK/tH9e8EB/5GdqYDP5e3kWvs1FHv+abWmTDxI13ZgQM/nV4P/MuvnAmOvTqpzPIrH9fV9dRbDqnts6Me8U1cVH7kgAN/Dgf+7cx8H/iXitf0HPUuGqqnHR8m/oesH0ZK71iZ3IWsszMIYcULYOoFTYOat8Nk/iJov5i8huxv0suB/6j1m4JjvpJU5qj1/6mrm1Of46C20c3YhkV6Ra7uwK/69kq9Q4XqaacbQ32OX9xK99Rh8t91ZX+Wrn4v2b8THPgb2fFf3F2Q7nTV/43DCBePBZMbdtHboA6C1dvA5dYgXPO3uro76gDBov8i+5rYB/7scwhEjZ2+PnA1tTB7VwzV1w6X5+kFzRx5+a+C91+eVOaISzfraiP9949XkNffa1rW89VcnE7WmLD4uTSHZC92N6XebhtOLyb72WEx/dSiz3Dv8X+Y7mklFMf39QIvX3MQ2beYW3Q1VNrRD/ztmneWDDNcPhOMrcrvITL5WbJmvhKK+7PtUMZn/5msme90cxCYWPOn4PBLk8pMrDlNV+fUbc/j6ndk9RoeH5lfSfZH7i9kzbDTWv2mfBsaGuaBvxXvTfec5zAR6i2CSjvqgT+7F5ze26JqTFi8Rlf3jovPk73tLJWvzGuj75Pz8xFXk+0eZpasfZXekmqHrvur9CD7ZLBsNqnM3IFYm48PqXExq68tvT1r3vI7yGSfMJ55s77m5oZ54Fd47dMwww2TZ+stgVo74oF/8Yq9yDk7XH4tqx0EFp9JXoed8ejtunphet0bs0cDVN0gw8WDc390fLg4Kz1ozs+jIhY/kn09RlOTG9KDd3pQr8sysZ9ekVuy6lXk9Q8jXH5dX2uuLb+Yjg3+9lQvLrfE94Kxtb1/mdywD/zGYfKAdL+q/rDYwCIeC8LoZH3NAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwbEHw/5M7I5PQHxdaAAAAAElFTkSuQmCC';
+
+    const ThacoAutoLogo = ({ size = 'header' }) => (
+      <img
+        src={THACO_LOGO_BASE64}
+        alt="THACO AUTO"
+        style={
+          size === 'document'
+            ? {
+                height: '44px',
+                width: 'auto',
+                marginLeft: '-8px',
+                marginBottom: '4px',
+                display: 'block'
+              }
+            : { height: '28px', width: 'auto', display: 'block' }
+        }
+        className="object-contain select-none"
+      />
+    );
+
+    // Bản xem trước chuẩn khổ A4
+    const A4DocumentPreview = ({ docType, data, entities }) => {
+      const selectedEntity =
+        entities.find((e) => e.id === data.entityId) || entities[0] || DEFAULT_ENTITIES[0];
+
+      const companyName = selectedEntity.name;
+      const companyAddress = data.entityAddress || selectedEntity.address;
+      const companyTax = data.entityTaxCode || selectedEntity.taxCode;
+
+      if (docType === 'proposal') {
+        const costNum = parseCurrency(data.estimatedCost);
+        return (
+          <div
+            className="a4-sheet bg-white text-black mx-auto shadow-lg border border-slate-200"
+            style={{
+              fontFamily: "'Times New Roman', Times, serif",
+              width: '210mm',
+              minHeight: '296mm',
+              padding: '15mm 18mm 18mm 18mm',
+              boxSizing: 'border-box',
+              fontSize: '13pt',
+              lineHeight: '1.45',
+              color: '#000'
+            }}
+          >
+            <div className="mb-4">
+              <ThacoAutoLogo size="document" />
+              <div className="text-[12pt] leading-snug mt-1">
+                <div>{companyName}</div>
+                <div>{companyAddress}</div>
+                <div>MST: {companyTax}</div>
+              </div>
+            </div>
+
+            <h1 className="text-center font-bold text-[16pt] uppercase tracking-wide my-5">
+              PHIẾU ĐỀ XUẤT
+            </h1>
+
+            <table className="w-full border-collapse text-[13pt]" style={{ tableLayout: 'fixed' }}>
+              <tbody>
+                <tr>
+                  <td className="py-1.5 align-top" style={{ width: '175px' }}>
+                    Kính gởi:
+                  </td>
+                  <td className="py-1.5 align-top text-center" style={{ width: '20px' }}>
+                    :
+                  </td>
+                  <td className="py-1.5 align-top font-bold">
+                    {data.recipient || selectedEntity.defaultRecipient}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-1.5 align-top">Người đề xuất</td>
+                  <td className="py-1.5 align-top text-center">:</td>
+                  <td className="py-1.5 align-top">{data.proposerName}</td>
+                </tr>
+                <tr>
+                  <td className="py-1.5 align-top">Bộ phận</td>
+                  <td className="py-1.5 align-top text-center">:</td>
+                  <td className="py-1.5 align-top">{data.department}</td>
+                </tr>
+                <tr>
+                  <td className="py-1.5 align-top">Lý do đề xuất</td>
+                  <td className="py-1.5 align-top text-center">:</td>
+                  <td className="py-1.5 align-top whitespace-pre-line text-justify">
+                    {data.reason}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-1.5 align-top">Chi phí dự kiến</td>
+                  <td className="py-1.5 align-top text-center">:</td>
+                  <td className="py-1.5 align-top font-bold">{formatCurrency(costNum)}</td>
+                </tr>
+                <tr>
+                  <td className="py-1.5 align-top">Thời gian sử dụng</td>
+                  <td className="py-1.5 align-top text-center">:</td>
+                  <td className="py-1.5 align-top">{formatDateDMY(data.usageDate)}</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div className="mt-4 mb-6">Kính mong Ban lãnh đạo phê duyệt</div>
+
+            <div className="mt-6">
+              <div className="grid grid-cols-3 text-center">
+                <div className="flex flex-col justify-end">
+                  <div className="h-6"></div>
+                  <div className="font-bold">Phê duyệt</div>
+                </div>
+                <div className="flex flex-col justify-end">
+                  <div className="h-6"></div>
+                  <div className="font-bold">Kế toán trưởng</div>
+                </div>
+                <div className="flex flex-col justify-end">
+                  <div className="italic text-[12pt] h-6">
+                    {formatVietnameseSignDate(data.signDate)}
+                  </div>
+                  <div className="font-bold">Người đề xuất</div>
+                </div>
+              </div>
+
+              <div className="h-28"></div>
+
+              <div className="grid grid-cols-3 text-center font-bold">
+                <div>{data.approverName}</div>
+                <div>{data.chiefAccountantName}</div>
+                <div>{data.proposerName}</div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      const items = data.items || [];
+      const totalAmount = items.reduce((sum, item) => sum + parseCurrency(item.amount), 0);
+      const amountWords =
+        data.manualAmountInWords && data.manualAmountInWords.trim() !== ''
+          ? data.manualAmountInWords
+          : readNumberToVietnameseWords(totalAmount);
+
+      return (
+        <div
+          className="a4-sheet bg-white text-black mx-auto shadow-lg border border-slate-200"
+          style={{
+            fontFamily: "'Times New Roman', Times, serif",
+            width: '210mm',
+            minHeight: '296mm',
+            padding: '13mm 15mm 15mm 15mm',
+            boxSizing: 'border-box',
+            fontSize: '12pt',
+            lineHeight: '1.38',
+            color: '#000'
+          }}
+        >
+          <div className="mb-3">
+            <ThacoAutoLogo size="document" />
+            <div className="text-[11.5pt] leading-snug mt-1">
+              <div>{companyName}</div>
+              <div>{companyAddress}</div>
+              <div>MST: {companyTax}</div>
+            </div>
+          </div>
+
+          <h1 className="text-center font-bold text-[15.5pt] uppercase tracking-wide my-3.5">
+            GIẤY ĐỀ NGHỊ THANH TOÁN
+          </h1>
+
+          <table className="w-full border-collapse text-[12pt]" style={{ tableLayout: 'fixed' }}>
+            <tbody>
+              <tr>
+                <td className="py-1 font-bold align-top" style={{ width: '175px' }}>
+                  Người đề nghị
+                </td>
+                <td className="py-1 align-top text-center" style={{ width: '18px' }}>
+                  :
+                </td>
+                <td className="py-1 align-top">{data.proposerName}</td>
+              </tr>
+              <tr>
+                <td className="py-1 font-bold align-top">Bộ phận</td>
+                <td className="py-1 align-top text-center">:</td>
+                <td className="py-1 align-top">{data.department}</td>
+              </tr>
+              <tr>
+                <td className="py-1 font-bold align-top">Nội dung thanh toán</td>
+                <td className="py-1 align-top text-center">:</td>
+                <td className="py-1 align-top whitespace-pre-line text-justify">
+                  {data.generalContent}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div className="mt-2.5 pt-1 border-t border-dotted border-slate-400">
+            <div className="flex items-baseline justify-between py-1">
+              <span className="font-bold">Đề nghị Ban lãnh đạo duyệt số tiền thanh toán:</span>
+              <div className="font-bold text-[12.5pt] pr-6">
+                <span>{formatCurrency(totalAmount)}</span>
+                <span className="ml-3">VNĐ</span>
+              </div>
+            </div>
+            <div className="flex items-baseline py-1 border-t border-dotted border-slate-400">
+              <span className="italic" style={{ width: '165px', flexShrink: 0 }}>
+                Viết bằng chữ;
+              </span>
+              <span className="italic">{amountWords}</span>
+            </div>
+          </div>
+
+          <table
+            className="w-full border-collapse mt-1 text-[11.5pt]"
+            style={{ border: '1.5px solid #000' }}
+          >
+            <thead>
+              <tr>
+                <th
+                  className="py-2 px-1.5 text-center font-bold"
+                  style={{ border: '1px solid #000', width: '42px' }}
+                >
+                  STT
+                </th>
+                <th
+                  className="py-2 px-2 text-center font-bold"
+                  style={{ border: '1px solid #000' }}
+                >
+                  Nội dung thanh toán
+                </th>
+                <th
+                  className="py-2 px-1.5 text-center font-bold"
+                  style={{ border: '1px solid #000', width: '115px' }}
+                >
+                  Khoản mục phí
+                </th>
+                <th
+                  className="py-2 px-2 text-center font-bold"
+                  style={{ border: '1px solid #000', width: '125px' }}
+                >
+                  Số tiền
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item, idx) => (
+                <tr key={item.id || idx}>
+                  <td
+                    className="py-2 px-1.5 text-center align-middle"
+                    style={{ border: '1px solid #000' }}
+                  >
+                    {idx + 1}
+                  </td>
+                  <td
+                    className="py-2 px-2 align-top whitespace-pre-line text-justify"
+                    style={{ border: '1px solid #000' }}
+                  >
+                    {item.description}
+                  </td>
+                  <td
+                    className="py-2 px-1.5 text-center align-middle"
+                    style={{ border: '1px solid #000' }}
+                  >
+                    {item.expenseCode || ''}
+                  </td>
+                  <td
+                    className="py-2 px-2 text-right font-bold align-middle"
+                    style={{ border: '1px solid #000' }}
+                  >
+                    {formatCurrency(item.amount)}
+                  </td>
+                </tr>
+              ))}
+
+              <tr>
+                <td
+                  style={{
+                    borderLeft: '1px solid #000',
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                ></td>
+                <td
+                  className="py-1 px-2 font-bold"
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                >
+                  Hình thức: {data.paymentMethod || 'CK'}
+                </td>
+                <td
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                ></td>
+                <td
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                ></td>
+              </tr>
+
+              <tr>
+                <td
+                  style={{
+                    borderLeft: '1px solid #000',
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                ></td>
+                <td
+                  className="py-1 px-2 font-bold"
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                >
+                  Thông tin chuyển khoản/người nhận tiền:
+                </td>
+                <td
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                ></td>
+                <td
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                ></td>
+              </tr>
+
+              <tr>
+                <td
+                  style={{
+                    borderLeft: '1px solid #000',
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                ></td>
+                <td
+                  className="py-1 px-2 font-bold"
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                >
+                  ** Thông tin chuyển khoản
+                </td>
+                <td
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                ></td>
+                <td
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                ></td>
+              </tr>
+
+              <tr>
+                <td
+                  style={{
+                    borderLeft: '1px solid #000',
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                ></td>
+                <td
+                  className="py-1 px-2"
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                >
+                  <div className="flex">
+                    <span style={{ width: '92px', flexShrink: 0 }}>Chủ TK:</span>
+                    <span className="mr-2">:</span>
+                    <span className="uppercase">{data.accountHolder}</span>
+                  </div>
+                </td>
+                <td
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                ></td>
+                <td
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                ></td>
+              </tr>
+
+              <tr>
+                <td
+                  style={{
+                    borderLeft: '1px solid #000',
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                ></td>
+                <td
+                  className="py-1 px-2"
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                >
+                  <div className="flex">
+                    <span style={{ width: '92px', flexShrink: 0 }}>Số TK :</span>
+                    <span className="mr-2">:</span>
+                    <span>{data.accountNumber}</span>
+                  </div>
+                </td>
+                <td
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                ></td>
+                <td
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px dotted #666'
+                  }}
+                ></td>
+              </tr>
+
+              <tr>
+                <td
+                  style={{
+                    borderLeft: '1px solid #000',
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px solid #000'
+                  }}
+                ></td>
+                <td
+                  className="py-1 px-2"
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px solid #000'
+                  }}
+                >
+                  <div className="flex">
+                    <span style={{ width: '92px', flexShrink: 0 }}>Ngân hàng:</span>
+                    <span className="mr-2">:</span>
+                    <span>{data.bankName}</span>
+                  </div>
+                </td>
+                <td
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px solid #000'
+                  }}
+                ></td>
+                <td
+                  style={{
+                    borderRight: '1px solid #000',
+                    borderBottom: '1px solid #000'
+                  }}
+                ></td>
+              </tr>
+
+              <tr>
+                <td
+                  colSpan={2}
+                  className="py-1.5 px-2 text-center font-bold uppercase"
+                  style={{ border: '1px solid #000' }}
+                >
+                  TỔNG CỘNG:
+                </td>
+                <td style={{ border: '1px solid #000' }}></td>
+                <td
+                  className="py-1.5 px-2 text-right font-bold"
+                  style={{ border: '1px solid #000' }}
+                >
+                  {formatCurrency(totalAmount)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div className="mt-4">
+            <div className="grid grid-cols-3 text-center">
+              <div className="flex flex-col justify-end">
+                <div className="h-5"></div>
+                <div className="font-bold">Phê duyệt</div>
+              </div>
+              <div className="flex flex-col justify-end">
+                <div className="h-5"></div>
+                <div className="font-bold">Kế toán trưởng</div>
+              </div>
+              <div className="flex flex-col justify-end">
+                <div className="italic text-[11.5pt] h-5">
+                  {formatVietnameseSignDate(data.signDate)}
+                </div>
+                <div className="font-bold">Người đề xuất</div>
+              </div>
+            </div>
+
+            <div className="h-24"></div>
+
+            <div className="grid grid-cols-3 text-center font-bold">
+              <div>{data.approverName}</div>
+              <div>{data.chiefAccountantName}</div>
+              <div>{data.proposerName}</div>
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    // Component chính của ứng dụng
+    function App() {
+      const urlParams = useMemo(() => {
+        if (typeof window === 'undefined') return new URLSearchParams();
+        return new URLSearchParams(window.location.search);
+      }, []);
+
+      const isStaffInviteLink = urlParams.get('mode') === 'staff';
+      const inviteStaffId = urlParams.get('staffId') || '';
+
+      const [workspaceId, setWorkspaceId] = useState(() => {
+        const fromUrl = urlParams.get('workspace');
+        if (fromUrl) {
+          writeStorage(STORAGE_KEYS.WORKSPACE_ID, fromUrl);
+          return fromUrl;
+        }
+        return readStorage(STORAGE_KEYS.WORKSPACE_ID, '');
+      });
+
+      const [userProfile, setUserProfile] = useState(() =>
+        readStorage(STORAGE_KEYS.CURRENT_USER, null)
+      );
+      const [registeredUsers, setRegisteredUsers] = useState(() =>
+        readStorage(STORAGE_KEYS.REGISTERED_USERS, [])
+      );
+      const [staffPermissions, setStaffPermissions] = useState(() =>
+        readStorage(STORAGE_KEYS.STAFF_PERMISSIONS, [
+          {
+            id: 'staff_hung',
+            name: 'Phạm Mạnh Hùng',
+            showroom: 'Showroom Dĩ An',
+            department: 'Phòng Dịch vụ hỗ trợ kinh doanh',
+            email: 'phammanhhung@thacoauto.vn',
+            active: true,
+            createdAt: new Date().toISOString()
+          }
+        ])
+      );
+
+      const [authMode, setAuthMode] = useState('login');
+      const [authName, setAuthName] = useState('');
+      const [authEmail, setAuthEmail] = useState('');
+      const [authPassword, setAuthPassword] = useState('');
+      const [authError, setAuthError] = useState('');
+      const [syncStatus, setSyncStatus] = useState('ready');
+
+      const [activeTab, setActiveTab] = useState('proposal');
+      const [entities, setEntities] = useState(() =>
+        readStorage(STORAGE_KEYS.ENTITIES, DEFAULT_ENTITIES)
+      );
+      const [documents, setDocuments] = useState(() =>
+        readStorage(STORAGE_KEYS.DOCUMENTS, [])
+      );
+      const [editingDocId, setEditingDocId] = useState(null);
+      const [previewModalDoc, setPreviewModalDoc] = useState(null);
+      const [showShareModal, setShowShareModal] = useState(false);
+      const [toast, setToast] = useState(null);
+      const [deleteConfirmId, setDeleteConfirmId] = useState(null);
+      const [deleteStaffConfirmId, setDeleteStaffConfirmId] = useState(null);
+      const importInputRef = useRef(null);
+
+      const [newStaffForm, setNewStaffForm] = useState({
+        name: '',
+        showroom: '',
+        department: '',
+        email: ''
+      });
+
+      const [showAddEntityModal, setShowAddEntityModal] = useState(false);
+      const [addEntityTargetForm, setAddEntityTargetForm] = useState('proposal');
+      const [newEntityForm, setNewEntityForm] = useState({
+        name: '',
+        address: '',
+        taxCode: '',
+        defaultRecipient: ''
+      });
+
+      const [filterType, setFilterType] = useState('all');
+      const [filterEntity, setFilterEntity] = useState('all');
+      const [filterShowroom, setFilterShowroom] = useState('all');
+      const [filterUser, setFilterUser] = useState('all');
+      const [searchQuery, setSearchQuery] = useState('');
+
+      const [proposalForm, setProposalForm] = useState({
+        entityId: 'thaco_hcm',
+        entityAddress: DEFAULT_ENTITIES[0].address,
+        entityTaxCode: DEFAULT_ENTITIES[0].taxCode,
+        recipient: 'Ban lãnh đạo THACO AUTO TP.HCM',
+        proposerName: 'Phạm Mạnh Hùng',
+        department: 'Phòng Dịch vụ hỗ trợ kinh doanh',
+        reason:
+          'Đề xuất mua laptop hỗ trợ phục vụ máy chuẩn đoán xưởng Kia - Mazda Showroom Dĩ An (theo nội dung tờ trình 134/2026/TTr-THACO AUTO HCM đã được BLĐ phê duyệt ngày 13/4/2026)',
+        estimatedCost: '18000000',
+        usageDate: '2026-04-25',
+        signDate: '2026-04-24',
+        approverName: 'Đỗ Văn Thắng',
+        chiefAccountantName: 'Bùi Thị Ninh'
+      });
+
+      const [paymentForm, setPaymentForm] = useState({
+        entityId: 'thaco_hcm',
+        entityAddress: DEFAULT_ENTITIES[0].address,
+        entityTaxCode: DEFAULT_ENTITIES[0].taxCode,
+        proposerName: 'Phạm Mạnh Hùng',
+        department: 'Phòng Dịch vụ hỗ trợ kinh doanh',
+        generalContent:
+          'Thanh toán chi phí laptop tiếp nhận từ THACO AUTO về THACO AUTO TP.HCM cho 2 nhân sự (Hoàng Thị Thuỳ Dương và Nguyễn Minh Tri)',
+        manualAmountInWords: '',
+        items: [
+          {
+            id: 'item_1',
+            description:
+              'Thanh toán chi phí laptop tiếp nhận từ THACO AUTO về THACO AUTO TP.HCM cho 2 nhân sự (Hoàng Thị Thuỳ Dương và Nguyễn Minh Tri) theo hoá đơn 275',
+            expenseCode: '',
+            amount: '16263809'
+          }
+        ],
+        paymentMethod: 'CK',
+        accountHolder: 'CÔNG TY TRÁCH NHIỆM HỮU HẠN THACO AUTO',
+        accountNumber: '166704070000115',
+        bankName: 'Ngân hàng TMCP Phát Triển Thành Phố Hồ Chí Minh',
+        signDate: '2026-04-25',
+        approverName: 'Đỗ Văn Thắng',
+        chiefAccountantName: 'Bùi Thị Ninh'
+      });
+
+      const showToast = (message, type = 'success') => {
+        setToast({ message, type });
+        setTimeout(() => setToast(null), 3800);
+      };
+
+      const ensureCloudWorkspace = async (currentDocs, currentPerms, currentEntities) => {
+        if (workspaceId) return workspaceId;
+        try {
+          const res = await fetch(CLOUD_SYNC_ENDPOINT, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({
+              documents: currentDocs,
+              staffPermissions: currentPerms,
+              entities: currentEntities,
+              updatedAt: new Date().toISOString()
+            })
+          });
+          if (res.ok) {
+            const loc = res.headers.get('Location') || '';
+            const blobId = loc.split('/').pop();
+            if (blobId) {
+              setWorkspaceId(blobId);
+              writeStorage(STORAGE_KEYS.WORKSPACE_ID, blobId);
+              return blobId;
+            }
+          }
+        } catch {
+          // Chạy chế độ cục bộ khi không có kết nối mạng
+        }
+        return '';
+      };
+
+      const pushToMasterCloud = async (
+        targetWsId,
+        nextDocs,
+        nextPerms = staffPermissions,
+        nextEntities = entities
+      ) => {
+        const wsId = targetWsId || workspaceId;
+        if (!wsId) return false;
+        setSyncStatus('syncing');
+        try {
+          const res = await fetch(`${CLOUD_SYNC_ENDPOINT}/${wsId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({
+              documents: nextDocs,
+              staffPermissions: nextPerms,
+              entities: nextEntities,
+              updatedAt: new Date().toISOString()
+            })
+          });
+          setSyncStatus(res.ok ? 'synced' : 'ready');
+          return res.ok;
+        } catch {
+          setSyncStatus('ready');
+          return false;
+        }
+      };
+
+      const pullFromMasterCloud = async (targetWsId, silent = true) => {
+        const wsId = targetWsId || workspaceId;
+        if (!wsId) return;
+        try {
+          const res = await fetch(`${CLOUD_SYNC_ENDPOINT}/${wsId}`, {
+            headers: { Accept: 'application/json' }
+          });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (Array.isArray(data.staffPermissions)) {
+            setStaffPermissions(data.staffPermissions);
+            writeStorage(STORAGE_KEYS.STAFF_PERMISSIONS, data.staffPermissions);
+          }
+          if (Array.isArray(data.entities) && data.entities.length > 0) {
+            setEntities(data.entities);
+            writeStorage(STORAGE_KEYS.ENTITIES, data.entities);
+          }
+          if (Array.isArray(data.documents)) {
+            setDocuments((prev) => {
+              const map = new Map();
+              prev.forEach((d) => map.set(d.id, d));
+              data.documents.forEach((d) => {
+                const existing = map.get(d.id);
+                if (!existing || (d.updatedAt || '') >= (existing.updatedAt || '')) {
+                  map.set(d.id, d);
+                }
+              });
+              const merged = Array.from(map.values()).sort((a, b) =>
+                (b.createdAt || '').localeCompare(a.createdAt || '')
+              );
+              writeStorage(STORAGE_KEYS.DOCUMENTS, merged);
+              return merged;
+            });
+            setSyncStatus('synced');
+            if (!silent) showToast('Đã đồng bộ dữ liệu mới nhất từ hệ thống!');
+          }
+        } catch {
+          // Bỏ qua nếu ngoại tuyến
+        }
+      };
+
+      useEffect(() => {
+        if (!syncChannel) return;
+        const onMessage = (event) => {
+          const msg = event.data;
+          if (!msg || !msg.type) return;
+          if (msg.type === 'DOCS_UPDATED' && Array.isArray(msg.documents)) {
+            setDocuments(msg.documents);
+            writeStorage(STORAGE_KEYS.DOCUMENTS, msg.documents);
+            if (userProfile?.role === 'admin' && msg.notice) {
+              showToast(msg.notice);
+            }
+          }
+          if (msg.type === 'PERMS_UPDATED' && Array.isArray(msg.staffPermissions)) {
+            setStaffPermissions(msg.staffPermissions);
+            writeStorage(STORAGE_KEYS.STAFF_PERMISSIONS, msg.staffPermissions);
+          }
+          if (msg.type === 'ENTITIES_UPDATED' && Array.isArray(msg.entities)) {
+            setEntities(msg.entities);
+            writeStorage(STORAGE_KEYS.ENTITIES, msg.entities);
+          }
+        };
+        syncChannel.addEventListener('message', onMessage);
+        return () => syncChannel.removeEventListener('message', onMessage);
+      }, [userProfile]);
+
+      useEffect(() => {
+        if (!workspaceId) return;
+        pullFromMasterCloud(workspaceId, true);
+        const timer = setInterval(() => {
+          pullFromMasterCloud(workspaceId, true);
+        }, 12000);
+        return () => clearInterval(timer);
+      }, [workspaceId]);
+
+      useEffect(() => {
+        if (!isStaffInviteLink) return;
+        const handleInviteAccess = async () => {
+          if (workspaceId) {
+            await pullFromMasterCloud(workspaceId, true);
+          }
+          const latestPerms = readStorage(STORAGE_KEYS.STAFF_PERMISSIONS, staffPermissions);
+          if (inviteStaffId) {
+            const matched = latestPerms.find((s) => s.id === inviteStaffId);
+            if (matched) {
+              if (!matched.active) {
+                setAuthError('Quyền truy cập của bạn đã bị Tài khoản Admin tạm khóa.');
+                setUserProfile(null);
+                return;
+              }
+              const staffUser = {
+                uid: matched.id,
+                email: matched.email || `${matched.id}@thacoauto.vn`,
+                displayName: matched.name,
+                showroom: matched.showroom || '',
+                department: matched.department || '',
+                role: 'staff'
+              };
+              setUserProfile(staffUser);
+              writeStorage(STORAGE_KEYS.CURRENT_USER, staffUser);
+              setProposalForm((p) => ({
+                ...p,
+                proposerName: matched.name,
+                department: matched.department || p.department
+              }));
+              setPaymentForm((p) => ({
+                ...p,
+                proposerName: matched.name,
+                department: matched.department || p.department
+              }));
+            } else {
+              setAuthError('Link phân quyền không hợp lệ hoặc đã bị Tài khoản Admin thu hồi.');
+            }
+          }
+        };
+        handleInviteAccess();
+      }, [isStaffInviteLink, inviteStaffId]);
+
+      const persistUserSession = async (profile) => {
+        setUserProfile(profile);
+        writeStorage(STORAGE_KEYS.CURRENT_USER, profile);
+        setProposalForm((p) => ({
+          ...p,
+          proposerName: profile.displayName,
+          department: profile.department || p.department
+        }));
+        setPaymentForm((p) => ({
+          ...p,
+          proposerName: profile.displayName,
+          department: profile.department || p.department
+        }));
+        if (profile.role === 'admin' && !workspaceId) {
+          await ensureCloudWorkspace(documents, staffPermissions, entities);
+        }
+      };
+
+      const handleEmailAuth = async (e) => {
+        e.preventDefault();
+        setAuthError('');
+        const emailClean = authEmail.trim().toLowerCase();
+
+        if (authMode === 'register') {
+          if (!authName.trim()) {
+            setAuthError('Vui lòng nhập Họ và tên nhân sự.');
+            return;
+          }
+          if (registeredUsers.some((u) => u.email === emailClean)) {
+            setAuthError('Email này đã được đăng ký tài khoản.');
+            return;
+          }
+          const isFirstAdmin = registeredUsers.length === 0 && !isStaffInviteLink;
+          const newUser = {
+            uid: `user_${Date.now()}`,
+            email: emailClean,
+            password: authPassword,
+            displayName: authName.trim(),
+            role: isFirstAdmin ? 'admin' : 'staff',
+            createdAt: new Date().toISOString()
+          };
+          const updatedUsers = [...registeredUsers, newUser];
+          setRegisteredUsers(updatedUsers);
+          writeStorage(STORAGE_KEYS.REGISTERED_USERS, updatedUsers);
+          await persistUserSession(newUser);
+          showToast(
+            isFirstAdmin
+              ? 'Đã khởi tạo Tài khoản Admin thành công!'
+              : 'Đã tạo tài khoản Nhân sự nhập phiếu thành công!'
+          );
+        } else {
+          const found = registeredUsers.find(
+            (u) => u.email === emailClean && u.password === authPassword
+          );
+          if (!found) {
+            setAuthError(
+              'Sai Email hoặc Mật khẩu (hoặc bạn có thể bấm nút Truy cập nhanh bên dưới).'
+            );
+            return;
+          }
+          await persistUserSession(found);
+        }
+      };
+
+      const handleQuickAccess = async (role) => {
+        const displayName =
+          authName.trim() ||
+          (role === 'admin' ? 'Quản trị viên (Tài khoản Admin)' : 'Nhân sự Đề xuất');
+        const profile = {
+          uid: `quick_${role}_${Date.now()}`,
+          email: role === 'admin' ? 'admin@thacoauto.vn' : 'nhansu@thacoauto.vn',
+          displayName,
+          role,
+          createdAt: new Date().toISOString()
+        };
+        await persistUserSession(profile);
+      };
+
+      const handleLogout = () => {
+        setUserProfile(null);
+        localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+        setEditingDocId(null);
+      };
+
+      const handleSaveStaffPermissions = async (updatedPerms) => {
+        setStaffPermissions(updatedPerms);
+        writeStorage(STORAGE_KEYS.STAFF_PERMISSIONS, updatedPerms);
+        if (syncChannel) {
+          syncChannel.postMessage({ type: 'PERMS_UPDATED', staffPermissions: updatedPerms });
+        }
+        const wsId = await ensureCloudWorkspace(documents, updatedPerms, entities);
+        if (wsId) {
+          await pushToMasterCloud(wsId, documents, updatedPerms, entities);
+        }
+      };
+
+      const handleAddStaffPermission = async (e) => {
+        e.preventDefault();
+        if (!newStaffForm.name.trim()) {
+          showToast('Vui lòng nhập Họ tên nhân sự!', 'error');
+          return;
+        }
+        const newStaff = {
+          id: `staff_${Date.now().toString().slice(-6)}`,
+          name: newStaffForm.name.trim(),
+          showroom: newStaffForm.showroom.trim() || 'Showroom Dĩ An',
+          department: newStaffForm.department.trim() || 'Phòng Dịch vụ hỗ trợ kinh doanh',
+          email: newStaffForm.email.trim().toLowerCase(),
+          active: true,
+          createdAt: new Date().toISOString()
+        };
+        const updated = [newStaff, ...staffPermissions];
+        await handleSaveStaffPermissions(updated);
+        setNewStaffForm({ name: '', showroom: '', department: '', email: '' });
+        showToast(`Đã khởi tạo quyền truy cập cho: ${newStaff.name} (${newStaff.showroom})`);
+      };
+
+      const handleToggleStaffActive = async (staffId) => {
+        const updated = staffPermissions.map((s) =>
+          s.id === staffId ? { ...s, active: !s.active } : s
+        );
+        await handleSaveStaffPermissions(updated);
+        showToast('Đã cập nhật trạng thái quyền truy cập!');
+      };
+
+      const handleDeleteStaffPermission = async (staffId) => {
+        const target = staffPermissions.find((s) => s.id === staffId);
+        const updated = staffPermissions.filter((s) => s.id !== staffId);
+        await handleSaveStaffPermissions(updated);
+        setDeleteStaffConfirmId(null);
+        showToast(`Đã xóa người truy cập${target ? `: ${target.name}` : ''}!`);
+      };
+
+      const buildPersonalStaffLink = (staffId) => {
+        if (typeof window === 'undefined') return '';
+        const url = new URL(window.location.href);
+        url.searchParams.set('mode', 'staff');
+        if (staffId) url.searchParams.set('staffId', staffId);
+        if (workspaceId) url.searchParams.set('workspace', workspaceId);
+        return url.toString();
+      };
+
+      const handleEntityChange = (formType, newEntityId) => {
+        const ent = entities.find((e) => e.id === newEntityId) || entities[0];
+        if (formType === 'proposal') {
+          setProposalForm((prev) => ({
+            ...prev,
+            entityId: ent.id,
+            entityAddress: ent.address,
+            entityTaxCode: ent.taxCode,
+            recipient: ent.defaultRecipient
+          }));
+        } else {
+          setPaymentForm((prev) => ({
+            ...prev,
+            entityId: ent.id,
+            entityAddress: ent.address,
+            entityTaxCode: ent.taxCode
+          }));
+        }
+      };
+
+      const saveEntities = async (updatedList) => {
+        setEntities(updatedList);
+        writeStorage(STORAGE_KEYS.ENTITIES, updatedList);
+        if (syncChannel) {
+          syncChannel.postMessage({ type: 'ENTITIES_UPDATED', entities: updatedList });
+        }
+        if (workspaceId) {
+          await pushToMasterCloud(workspaceId, documents, staffPermissions, updatedList);
+        }
+      };
+
+      const openAddEntityModal = (targetForm) => {
+        setAddEntityTargetForm(targetForm);
+        setNewEntityForm({ name: '', address: '', taxCode: '', defaultRecipient: '' });
+        setShowAddEntityModal(true);
+      };
+
+      const handleCreateNewEntity = async (e) => {
+        e.preventDefault();
+        if (!newEntityForm.name.trim()) {
+          showToast('Vui lòng nhập Tên pháp nhân / Công ty!', 'error');
+          return;
+        }
+        const cleanName = newEntityForm.name.trim();
+        const newItem = {
+          id: `entity_${Date.now()}`,
+          name: cleanName,
+          address: newEntityForm.address.trim() || 'Chưa cập nhật địa chỉ',
+          taxCode: newEntityForm.taxCode.trim() || 'Chưa cập nhật MST',
+          defaultRecipient:
+            newEntityForm.defaultRecipient.trim() || `Ban lãnh đạo ${cleanName}`
+        };
+        const updatedList = [...entities, newItem];
+        await saveEntities(updatedList);
+
+        if (addEntityTargetForm === 'proposal') {
+          setProposalForm((prev) => ({
+            ...prev,
+            entityId: newItem.id,
+            entityAddress: newItem.address,
+            entityTaxCode: newItem.taxCode,
+            recipient: newItem.defaultRecipient
+          }));
+        } else if (addEntityTargetForm === 'payment') {
+          setPaymentForm((prev) => ({
+            ...prev,
+            entityId: newItem.id,
+            entityAddress: newItem.address,
+            entityTaxCode: newItem.taxCode
+          }));
+        }
+        setShowAddEntityModal(false);
+        showToast(`Đã thêm và chọn pháp nhân "${cleanName}"!`);
+      };
+
+      const handleDeleteEntity = async (entityId) => {
+        if (entities.length <= 1) {
+          showToast('Hệ thống cần giữ lại tối thiểu 1 pháp nhân.', 'error');
+          return;
+        }
+        const updatedList = entities.filter((e) => e.id !== entityId);
+        await saveEntities(updatedList);
+        if (proposalForm.entityId === entityId && updatedList[0]) {
+          handleEntityChange('proposal', updatedList[0].id);
+        }
+        if (paymentForm.entityId === entityId && updatedList[0]) {
+          handleEntityChange('payment', updatedList[0].id);
+        }
+      };
+
+      const handleSaveDocument = async (
+        docType,
+        options = { silentToast: false, actionLabel: 'Đã lưu' }
+      ) => {
+        if (!userProfile) return;
+        const formData = docType === 'proposal' ? proposalForm : paymentForm;
+        const selectedEnt = entities.find((e) => e.id === formData.entityId) || entities[0];
+
+        if (
+          formData.entityAddress !== selectedEnt.address ||
+          formData.entityTaxCode !== selectedEnt.taxCode
+        ) {
+          const updatedEnts = entities.map((e) =>
+            e.id === selectedEnt.id
+              ? { ...e, address: formData.entityAddress, taxCode: formData.entityTaxCode }
+              : e
+          );
+          await saveEntities(updatedEnts);
+        }
+
+        const matchedStaff = staffPermissions.find(
+          (s) =>
+            s.id === userProfile.uid ||
+            (s.name || '').toLowerCase() === (formData.proposerName || '').toLowerCase()
+        );
+        const resolvedShowroom = userProfile.showroom || matchedStaff?.showroom || '';
+        const totalAmount =
+          docType === 'proposal'
+            ? parseCurrency(proposalForm.estimatedCost)
+            : (paymentForm.items || []).reduce((s, it) => s + parseCurrency(it.amount), 0);
+        const summaryText =
+          docType === 'proposal' ? proposalForm.reason : paymentForm.generalContent;
+
+        const payload = {
+          docType,
+          entityId: selectedEnt.id,
+          entityName: selectedEnt.name,
+          proposerName: formData.proposerName,
+          showroom: resolvedShowroom,
+          department: formData.department,
+          summary: summaryText,
+          totalAmount,
+          signDate: formData.signDate,
+          formData: JSON.parse(JSON.stringify(formData)),
+          creatorUid: userProfile.uid,
+          creatorName: userProfile.displayName || formData.proposerName,
+          creatorEmail: userProfile.email || '',
+          lastAction: options.actionLabel || 'Đã lưu',
+          updatedAt: new Date().toISOString()
+        };
+
+        let nextDocs = [];
+        let docLabel = '';
+
+        if (editingDocId) {
+          nextDocs = documents.map((d) =>
+            d.id === editingDocId ? { ...d, ...payload } : d
+          );
+          const editedItem = nextDocs.find((d) => d.id === editingDocId);
+          docLabel = editedItem?.docCode || editingDocId;
+          setEditingDocId(null);
+        } else {
+          const prefix = docType === 'proposal' ? 'PDX' : 'DNTT';
+          const code = `${prefix}-${Date.now().toString().slice(-6)}`;
+          docLabel = code;
+          const newEntry = {
+            id: `doc_${Date.now()}`,
+            docCode: code,
+            ...payload,
+            createdAt: new Date().toISOString()
+          };
+          nextDocs = [newEntry, ...documents];
+        }
+
+        setDocuments(nextDocs);
+        writeStorage(STORAGE_KEYS.DOCUMENTS, nextDocs);
+
+        const noticeText = `Nhân sự ${payload.creatorName}${
+          resolvedShowroom ? ` (${resolvedShowroom})` : ''
+        } vừa ${
+          options.actionLabel === 'Xuất PDF / In' ? 'xuất PDF & lưu' : 'lưu'
+        } phiếu ${docLabel}!`;
+
+        if (syncChannel) {
+          syncChannel.postMessage({
+            type: 'DOCS_UPDATED',
+            documents: nextDocs,
+            notice: noticeText
+          });
+        }
+
+        const wsId =
+          workspaceId ||
+          (userProfile.role === 'admin'
+            ? await ensureCloudWorkspace(nextDocs, staffPermissions, entities)
+            : '');
+        if (wsId) {
+          await pushToMasterCloud(wsId, nextDocs, staffPermissions, entities);
+        }
+
+        if (!options.silentToast) {
+          showToast(`Đã lưu phiếu (${docLabel}) thành công!`);
+        }
+      };
+
+      const handleExportPdfAndAutoSync = async (docType) => {
+        await handleSaveDocument(docType, {
+          silentToast: true,
+          actionLabel: 'Xuất PDF / In'
+        });
+        showToast('Đang mở cửa sổ Xuất PDF / In A4...');
+        setTimeout(() => {
+          window.print();
+        }, 250);
+      };
+
+      const handleEditDocument = (item) => {
+        setEditingDocId(item.id);
+        if (item.docType === 'proposal') {
+          setProposalForm(item.formData);
+          setActiveTab('proposal');
+        } else {
+          setPaymentForm(item.formData);
+          setActiveTab('payment');
+        }
+        showToast(`Đang mở chỉnh sửa phiếu ${item.docCode || ''}`);
+      };
+
+      const handleDeleteDocument = async (id) => {
+        const filtered = documents.filter((d) => d.id !== id);
+        setDocuments(filtered);
+        writeStorage(STORAGE_KEYS.DOCUMENTS, filtered);
+        if (syncChannel) {
+          syncChannel.postMessage({ type: 'DOCS_UPDATED', documents: filtered });
+        }
+        if (workspaceId) {
+          await pushToMasterCloud(workspaceId, filtered, staffPermissions, entities);
+        }
+        setDeleteConfirmId(null);
+        showToast('Đã xóa phiếu khỏi danh sách.');
+      };
+
+      const isAdmin = userProfile?.role === 'admin';
+
+      const visibleDocuments = useMemo(() => {
+        const baseDocs = isAdmin
+          ? documents
+          : documents.filter(
+              (d) =>
+                d.creatorUid === userProfile?.uid ||
+                (d.creatorName || '').toLowerCase() ===
+                  (userProfile?.displayName || '').toLowerCase()
+            );
+
+        return baseDocs.filter((d) => {
+          if (filterType !== 'all' && d.docType !== filterType) return false;
+          if (filterEntity !== 'all' && d.entityId !== filterEntity) return false;
+          if (isAdmin && filterShowroom !== 'all' && (d.showroom || '') !== filterShowroom)
+            return false;
+          if (isAdmin && filterUser !== 'all' && d.creatorUid !== filterUser) return false;
+          if (searchQuery.trim()) {
+            const q = searchQuery.toLowerCase();
+            const matchCode = (d.docCode || '').toLowerCase().includes(q);
+            const matchProposer = (d.proposerName || '').toLowerCase().includes(q);
+            const matchShowroom = (d.showroom || '').toLowerCase().includes(q);
+            const matchSummary = (d.summary || '').toLowerCase().includes(q);
+            const matchDept = (d.department || '').toLowerCase().includes(q);
+            if (!matchCode && !matchProposer && !matchShowroom && !matchSummary && !matchDept)
+              return false;
+          }
+          return true;
+        });
+      }, [
+        documents,
+        isAdmin,
+        userProfile,
+        filterType,
+        filterEntity,
+        filterShowroom,
+        filterUser,
+        searchQuery
+      ]);
+
+      const uniqueShowrooms = useMemo(() => {
+        const set = new Set();
+        staffPermissions.forEach((s) => {
+          if (s.showroom) set.add(s.showroom);
+        });
+        documents.forEach((d) => {
+          if (d.showroom) set.add(d.showroom);
+        });
+        return Array.from(set);
+      }, [staffPermissions, documents]);
+
+      const uniqueCreators = useMemo(() => {
+        const map = new Map();
+        staffPermissions.forEach((s) => {
+          map.set(s.id, { uid: s.id, name: s.name });
+        });
+        documents.forEach((d) => {
+          if (d.creatorUid) {
+            map.set(d.creatorUid, {
+              uid: d.creatorUid,
+              name: d.creatorName || d.proposerName || 'Nhân sự'
+            });
+          }
+        });
+        return Array.from(map.values());
+      }, [staffPermissions, documents]);
+
+      const handleExportExcelCSV = () => {
+        const headers = [
+          'Mã phiếu',
+          'Loại chứng từ',
+          'Pháp nhân',
+          'Showroom / Điểm làm việc',
+          'Người đề xuất',
+          'Bộ phận',
+          'Nội dung / Lý do',
+          'Số tiền (VNĐ)',
+          'Ngày chứng từ',
+          'Tài khoản nhập liệu'
+        ];
+        const rows = visibleDocuments.map((d) => [
+          d.docCode || '',
+          d.docType === 'proposal' ? 'Phiếu đề xuất' : 'Giấy đề nghị thanh toán',
+          `"${(d.entityName || '').replace(/"/g, '""')}"`,
+          `"${(d.showroom || '').replace(/"/g, '""')}"`,
+          `"${(d.proposerName || '').replace(/"/g, '""')}"`,
+          `"${(d.department || '').replace(/"/g, '""')}"`,
+          `"${(d.summary || '').replace(/"/g, '""')}"`,
+          d.totalAmount || 0,
+          formatDateDMY(d.signDate),
+          `"${(d.creatorName || '').replace(/"/g, '""')}"`
+        ]);
+
+        const csvContent =
+          '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', `Danh_sach_chung_tu_THACO_${getTodayISO()}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        showToast('Đã xuất danh sách ra file Excel (.csv) thành công!');
+      };
+
+      const handleExportBackupJSON = () => {
+        const payload = {
+          exportedAt: new Date().toISOString(),
+          exporter: userProfile?.displayName || 'Nhân sự',
+          documents: visibleDocuments
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', `Du_lieu_phieu_THACO_${getTodayISO()}.json`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        showToast('Đã xuất gói dữ liệu (.json) thành công!');
+      };
+
+      const handleImportBackupJSON = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async (ev) => {
+          try {
+            const parsed = JSON.parse(ev.target.result);
+            const incoming = Array.isArray(parsed) ? parsed : parsed.documents || [];
+            if (!Array.isArray(incoming) || incoming.length === 0) {
+              showToast('File không có dữ liệu phiếu hợp lệ.', 'error');
+              return;
+            }
+            const existingIds = new Set(documents.map((d) => d.id));
+            const merged = [
+              ...incoming.filter((d) => !existingIds.has(d.id)),
+              ...documents
+            ];
+            setDocuments(merged);
+            writeStorage(STORAGE_KEYS.DOCUMENTS, merged);
+            if (workspaceId) {
+              await pushToMasterCloud(workspaceId, merged, staffPermissions, entities);
+            }
+            showToast(`Đã gộp thành công ${incoming.length} chứng từ vào danh sách quản lý!`);
+          } catch {
+            showToast('Không thể đọc file dữ liệu (.json).', 'error');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      };
+
+      const staffShareUrl = useMemo(() => {
+        if (typeof window === 'undefined') return '';
+        const url = new URL(window.location.href);
+        url.searchParams.set('mode', 'staff');
+        if (workspaceId) url.searchParams.set('workspace', workspaceId);
+        return url.toString();
+      }, [workspaceId]);
+
+      const handleCopyShareLink = () => {
+        navigator.clipboard.writeText(staffShareUrl);
+        showToast('Đã sao chép đường link phân quyền cho nhân sự!');
+      };
+
+      if (!userProfile) {
+        return (
+          <div className="min-h-screen bg-gradient-to-br from-slate-100 via-blue-50 to-slate-200 flex items-center justify-center p-4">
+            <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
+              <div className="bg-[#00549A] p-6 text-white text-center">
+                <div className="bg-white inline-block px-4 py-2 rounded-lg mb-3">
+                  <ThacoAutoLogo />
+                </div>
+                <h1 className="text-lg font-bold tracking-wide uppercase">
+                  Hệ thống Phiếu Đề Xuất & Thanh Toán
+                </h1>
+                <p className="text-blue-100 text-xs mt-1">
+                  {isStaffInviteLink
+                    ? 'Cổng nhập liệu dành cho Nhân sự'
+                    : 'Cổng quản lý chứng từ điện tử & Xuất PDF chuẩn A4'}
+                </p>
+              </div>
+
+              <div className="p-6 space-y-5">
+                {authError && (
+                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
+                    <Icon name="alert-circle" className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{authError}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleEmailAuth} className="space-y-3.5">
+                  <div className="flex rounded-lg bg-slate-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setAuthMode('login')}
+                      className={`flex-1 py-1.5 text-sm font-semibold rounded-md transition cursor-pointer ${
+                        authMode === 'login'
+                          ? 'bg-white text-[#00549A] shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Đăng nhập
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAuthMode('register')}
+                      className={`flex-1 py-1.5 text-sm font-semibold rounded-md transition cursor-pointer ${
+                        authMode === 'register'
+                          ? 'bg-white text-[#00549A] shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Tạo tài khoản
+                    </button>
+                  </div>
+
+                  {authMode === 'register' && (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Họ và tên nhân sự
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Ví dụ: Phạm Mạnh Hùng"
+                        value={authName}
+                        onChange={(e) => setAuthName(e.target.value)}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-[#00549A]"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Email đăng nhập
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="nhansu@thacoauto.vn"
+                      value={authEmail}
+                      onChange={(e) => setAuthEmail(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-[#00549A]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Mật khẩu</label>
+                    <input
+                      type="password"
+                      required
+                      placeholder="••••••••"
+                      value={authPassword}
+                      onChange={(e) => setAuthPassword(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-[#00549A]"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full py-2.5 bg-[#00549A] hover:bg-[#004178] text-white font-semibold rounded-lg text-sm transition shadow-xs cursor-pointer"
+                  >
+                    {authMode === 'login' ? 'Đăng nhập vào hệ thống' : 'Tạo tài khoản & Truy cập'}
+                  </button>
+                </form>
+
+                <div className="relative flex py-1 items-center">
+                  <div className="flex-grow border-t border-slate-200"></div>
+                  <span className="shrink mx-3 text-xs text-slate-400">Hoặc mở nhanh 1 chạm</span>
+                  <div className="flex-grow border-t border-slate-200"></div>
+                </div>
+
+                <div className="space-y-2">
+                  {!isStaffInviteLink && (
+                    <button
+                      type="button"
+                      onClick={() => handleQuickAccess('admin')}
+                      className="w-full py-2.5 px-3 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer"
+                    >
+                      <Icon name="shield-check" className="w-4 h-4 text-amber-400" />
+                      Vào ngay với vai trò Tài khoản Admin (Quản lý & Cấp quyền)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleQuickAccess('staff')}
+                    className="w-full py-2.5 px-3 bg-blue-50 hover:bg-blue-100 text-[#00549A] border border-blue-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer"
+                  >
+                    <Icon name="user-check" className="w-4 h-4" />
+                    Vào ngay với vai trò Nhân sự nhập phiếu
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div className="min-h-screen bg-slate-100 text-slate-800 flex flex-col">
+          {toast && (
+            <div
+              className={`no-print fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-lg border flex items-center gap-2.5 text-sm font-medium ${
+                toast.type === 'error'
+                  ? 'bg-red-600 text-white border-red-700'
+                  : 'bg-emerald-600 text-white border-emerald-700'
+              }`}
+            >
+              <Icon
+                name={toast.type === 'error' ? 'alert-circle' : 'check-circle-2'}
+                className="w-5 h-5"
+              />
+              <span>{toast.message}</span>
+            </div>
+          )}
+
+          {/* HEADER ĐIỀU HƯỚNG */}
+          <header className="no-print bg-white border-b border-slate-200 sticky top-0 z-30 shadow-2xs">
+            <div className="max-w-[1600px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="bg-slate-50 px-2.5 py-1 rounded border border-slate-200">
+                  <ThacoAutoLogo />
+                </div>
+                <div className="hidden sm:block">
+                  <div className="font-bold text-slate-900 text-sm leading-tight">
+                    QUẢN LÝ ĐỀ XUẤT & THANH TOÁN
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-medium">
+                    Chuẩn biểu mẫu A4 • THACO AUTO
+                  </div>
+                </div>
+              </div>
+
+              <nav className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl overflow-x-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingDocId(null);
+                    setActiveTab('proposal');
+                  }}
+                  className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
+                    activeTab === 'proposal'
+                      ? 'bg-[#00549A] text-white shadow-2xs'
+                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  }`}
+                >
+                  <Icon name="file-text" className="w-4 h-4" />
+                  <span>1. Phiếu Đề Xuất</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingDocId(null);
+                    setActiveTab('payment');
+                  }}
+                  className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
+                    activeTab === 'payment'
+                      ? 'bg-[#00549A] text-white shadow-2xs'
+                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  }`}
+                >
+                  <Icon name="receipt" className="w-4 h-4" />
+                  <span>2. Đề Nghị Thanh Toán</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('list')}
+                  className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
+                    activeTab === 'list'
+                      ? 'bg-[#00549A] text-white shadow-2xs'
+                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  }`}
+                >
+                  <Icon name="folder-kanban" className="w-4 h-4" />
+                  <span>3. Danh sách theo dõi</span>
+                  <span
+                    className={`ml-1 px-1.5 py-0.2 rounded-full text-[11px] ${
+                      activeTab === 'list'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {visibleDocuments.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('entities')}
+                  className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
+                    activeTab === 'entities'
+                      ? 'bg-[#00549A] text-white shadow-2xs'
+                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  }`}
+                >
+                  <Icon name="building-2" className="w-4 h-4" />
+                  <span className="hidden md:inline">4. Pháp nhân</span>
+                </button>
+
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('permissions')}
+                    className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
+                      activeTab === 'permissions'
+                        ? 'bg-purple-700 text-white shadow-2xs'
+                        : 'text-purple-800 bg-purple-50 hover:bg-purple-100'
+                    }`}
+                  >
+                    <Icon name="users" className="w-4 h-4" />
+                    <span>5. Cấp quyền Nhân sự ({staffPermissions.length})</span>
+                  </button>
+                )}
+              </nav>
+
+              <div className="flex items-center gap-2">
+                {workspaceId && (
+                  <button
+                    type="button"
+                    onClick={() => pullFromMasterCloud(workspaceId, false)}
+                    title="Làm mới dữ liệu từ nhân sự"
+                    className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold cursor-pointer"
+                  >
+                    <Icon name="refresh-cw" className="w-4 h-4" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowShareModal(true)}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold transition cursor-pointer"
+                >
+                  <Icon name="share-2" className="w-3.5 h-3.5 text-amber-600" />
+                  <span className="hidden lg:inline">Link & Cấp quyền</span>
+                </button>
+
+                <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
+                  <div className="text-right">
+                    <div className="text-xs font-bold text-slate-800 leading-none">
+                      {userProfile.displayName}
+                      {userProfile.showroom ? ` • ${userProfile.showroom}` : ''}
+                    </div>
+                    <div className="text-[10px] mt-0.5">
+                      {isAdmin ? (
+                        <span className="text-emerald-700 font-semibold">★ Tài khoản Admin</span>
+                      ) : (
+                        <span className="text-blue-700 font-medium">● Nhân sự nhập liệu</span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    title="Đổi tài khoản"
+                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
+                  >
+                    <Icon name="log-out" className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </header>
+
+          {/* MAIN CONTENT */}
+          <main className="flex-1 max-w-[1600px] w-full mx-auto p-4 sm:p-6">
+            {/* TAB 1: PHIẾU ĐỀ XUẤT */}
+            {activeTab === 'proposal' && (
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+                <div className="no-print xl:col-span-5 bg-white rounded-2xl shadow-xs border border-slate-200 p-5 space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div>
+                      <h2 className="font-bold text-base text-[#00549A] flex items-center gap-2">
+                        <Icon name="file-text" className="w-5 h-5" />
+                        {editingDocId ? 'Chỉnh sửa Phiếu Đề Xuất' : 'Nhập liệu Phiếu Đề Xuất'}
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Điền thông tin biểu mẫu và xem trước bản in A4 bên phải
+                      </p>
+                    </div>
+                    {editingDocId && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingDocId(null)}
+                        className="text-xs text-slate-500 hover:text-slate-800 flex items-center gap-1 bg-slate-100 px-2.5 py-1 rounded-lg cursor-pointer"
+                      >
+                        <Icon name="arrow-left" className="w-3.5 h-3.5" />
+                        Tạo mới
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Chọn Pháp nhân */}
+                  <div className="bg-blue-50/70 border border-blue-100 rounded-xl p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-bold text-[#00549A] flex items-center gap-1.5">
+                        <Icon name="building" className="w-4 h-4" />
+                        Chọn Pháp nhân công ty ({entities.length})
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => openAddEntityModal('proposal')}
+                        className="text-xs font-semibold text-[#00549A] bg-white hover:bg-blue-100 border border-blue-200 px-2.5 py-1 rounded-lg flex items-center gap-1 shadow-2xs transition cursor-pointer"
+                      >
+                        <Icon name="plus" className="w-3.5 h-3.5" />
+                        <span>Thêm pháp nhân mới</span>
+                      </button>
+                    </div>
+
+                    <select
+                      value={proposalForm.entityId}
+                      onChange={(e) => handleEntityChange('proposal', e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-blue-200 rounded-lg text-sm font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-[#00549A]"
+                    >
+                      {entities.map((ent, idx) => (
+                        <option key={ent.id} value={ent.id}>
+                          {idx + 1}. {ent.name}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                          Địa chỉ pháp nhân
+                        </label>
+                        <input
+                          type="text"
+                          value={proposalForm.entityAddress}
+                          onChange={(e) =>
+                            setProposalForm({ ...proposalForm, entityAddress: e.target.value })
+                          }
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                          Mã số thuế (MST)
+                        </label>
+                        <input
+                          type="text"
+                          value={proposalForm.entityTaxCode}
+                          onChange={(e) =>
+                            setProposalForm({ ...proposalForm, entityTaxCode: e.target.value })
+                          }
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Kính gởi
+                    </label>
+                    <input
+                      type="text"
+                      value={proposalForm.recipient}
+                      onChange={(e) =>
+                        setProposalForm({ ...proposalForm, recipient: e.target.value })
+                      }
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-semibold"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Người đề xuất
+                      </label>
+                      <input
+                        type="text"
+                        value={proposalForm.proposerName}
+                        onChange={(e) =>
+                          setProposalForm({ ...proposalForm, proposerName: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Bộ phận
+                      </label>
+                      <input
+                        type="text"
+                        value={proposalForm.department}
+                        onChange={(e) =>
+                          setProposalForm({ ...proposalForm, department: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Lý do đề xuất
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={proposalForm.reason}
+                      onChange={(e) =>
+                        setProposalForm({ ...proposalForm, reason: e.target.value })
+                      }
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm leading-relaxed"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Chi phí dự kiến (VNĐ)
+                      </label>
+                      <input
+                        type="text"
+                        value={formatCurrency(proposalForm.estimatedCost)}
+                        onChange={(e) =>
+                          setProposalForm({
+                            ...proposalForm,
+                            estimatedCost: e.target.value.replace(/[^\d]/g, '')
+                          })
+                        }
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-bold text-[#00549A]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Thời gian sử dụng
+                      </label>
+                      <input
+                        type="date"
+                        value={proposalForm.usageDate}
+                        onChange={(e) =>
+                          setProposalForm({ ...proposalForm, usageDate: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="border-t border-slate-100 pt-3 space-y-3">
+                    <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                      Thông tin ngày lập & Chữ ký
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          Ngày lập phiếu
+                        </label>
+                        <input
+                          type="date"
+                          value={proposalForm.signDate}
+                          onChange={(e) =>
+                            setProposalForm({ ...proposalForm, signDate: e.target.value })
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          Người phê duyệt
+                        </label>
+                        <input
+                          type="text"
+                          value={proposalForm.approverName}
+                          onChange={(e) =>
+                            setProposalForm({ ...proposalForm, approverName: e.target.value })
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          Kế toán trưởng
+                        </label>
+                        <input
+                          type="text"
+                          value={proposalForm.chiefAccountantName}
+                          onChange={(e) =>
+                            setProposalForm({
+                              ...proposalForm,
+                              chiefAccountantName: e.target.value
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handleExportPdfAndAutoSync('proposal')}
+                      className="flex-1 min-w-[160px] py-2.5 px-4 bg-[#00549A] hover:bg-[#004077] text-white font-semibold rounded-xl text-sm flex items-center justify-center gap-2 shadow-xs transition cursor-pointer"
+                    >
+                      <Icon name="printer" className="w-4 h-4" />
+                      <span>Xuất PDF / In</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSaveDocument('proposal', { actionLabel: 'Đã lưu' })}
+                      className="flex-1 min-w-[160px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-sm flex items-center justify-center gap-2 shadow-xs transition cursor-pointer"
+                    >
+                      <Icon name="save" className="w-4 h-4" />
+                      <span>{editingDocId ? 'Cập nhật' : 'Lưu'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="xl:col-span-7 print-only-container">
+                  <div className="no-print mb-2 flex items-center justify-between text-xs text-slate-500 px-1">
+                    <span className="font-medium flex items-center gap-1.5">
+                      <Icon name="eye" className="w-4 h-4 text-[#00549A]" />
+                      Bản xem trước chuẩn khổ giấy A4 (Times New Roman)
+                    </span>
+                    <span>Tự động căn lề khi xuất PDF</span>
+                  </div>
+                  <div className="overflow-x-auto pb-4">
+                    <A4DocumentPreview docType="proposal" data={proposalForm} entities={entities} />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: GIẤY ĐỀ NGHỊ THANH TOÁN */}
+            {activeTab === 'payment' && (
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+                <div className="no-print xl:col-span-5 bg-white rounded-2xl shadow-xs border border-slate-200 p-5 space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div>
+                      <h2 className="font-bold text-base text-[#00549A] flex items-center gap-2">
+                        <Icon name="receipt" className="w-5 h-5" />
+                        {editingDocId
+                          ? 'Chỉnh sửa Giấy Đề Nghị Thanh Toán'
+                          : 'Nhập liệu Giấy Đề Nghị Thanh Toán'}
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Điền thông tin biểu mẫu và xem trước bản in A4 bên phải
+                      </p>
+                    </div>
+                    {editingDocId && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingDocId(null)}
+                        className="text-xs text-slate-500 hover:text-slate-800 flex items-center gap-1 bg-slate-100 px-2.5 py-1 rounded-lg cursor-pointer"
+                      >
+                        <Icon name="arrow-left" className="w-3.5 h-3.5" />
+                        Tạo mới
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Chọn Pháp nhân */}
+                  <div className="bg-blue-50/70 border border-blue-100 rounded-xl p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-bold text-[#00549A] flex items-center gap-1.5">
+                        <Icon name="building" className="w-4 h-4" />
+                        Chọn Pháp nhân công ty ({entities.length})
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => openAddEntityModal('payment')}
+                        className="text-xs font-semibold text-[#00549A] bg-white hover:bg-blue-100 border border-blue-200 px-2.5 py-1 rounded-lg flex items-center gap-1 shadow-2xs transition cursor-pointer"
+                      >
+                        <Icon name="plus" className="w-3.5 h-3.5" />
+                        <span>Thêm pháp nhân mới</span>
+                      </button>
+                    </div>
+
+                    <select
+                      value={paymentForm.entityId}
+                      onChange={(e) => handleEntityChange('payment', e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-blue-200 rounded-lg text-sm font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-[#00549A]"
+                    >
+                      {entities.map((ent, idx) => (
+                        <option key={ent.id} value={ent.id}>
+                          {idx + 1}. {ent.name}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                          Địa chỉ pháp nhân
+                        </label>
+                        <input
+                          type="text"
+                          value={paymentForm.entityAddress}
+                          onChange={(e) =>
+                            setPaymentForm({ ...paymentForm, entityAddress: e.target.value })
+                          }
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                          Mã số thuế (MST)
+                        </label>
+                        <input
+                          type="text"
+                          value={paymentForm.entityTaxCode}
+                          onChange={(e) =>
+                            setPaymentForm({ ...paymentForm, entityTaxCode: e.target.value })
+                          }
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Người đề nghị
+                      </label>
+                      <input
+                        type="text"
+                        value={paymentForm.proposerName}
+                        onChange={(e) =>
+                          setPaymentForm({ ...paymentForm, proposerName: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Bộ phận
+                      </label>
+                      <input
+                        type="text"
+                        value={paymentForm.department}
+                        onChange={(e) =>
+                          setPaymentForm({ ...paymentForm, department: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Nội dung thanh toán (Tổng quát)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={paymentForm.generalContent}
+                      onChange={(e) =>
+                        setPaymentForm({ ...paymentForm, generalContent: e.target.value })
+                      }
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                    />
+                  </div>
+
+                  <div className="space-y-2 border border-slate-200 rounded-xl p-3 bg-slate-50/70">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-700">
+                        Chi tiết nội dung & Số tiền thanh toán
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPaymentForm((prev) => ({
+                            ...prev,
+                            items: [
+                              ...prev.items,
+                              {
+                                id: `item_${Date.now()}`,
+                                description: '',
+                                expenseCode: '',
+                                amount: '0'
+                              }
+                            ]
+                          }))
+                        }
+                        className="text-xs font-semibold text-[#00549A] hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        <Icon name="plus" className="w-3.5 h-3.5" /> Thêm dòng
+                      </button>
+                    </div>
+
+                    {paymentForm.items.map((item, idx) => (
+                      <div
+                        key={item.id}
+                        className="bg-white p-2.5 rounded-lg border border-slate-200 space-y-2"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-slate-500">
+                            Dòng #{idx + 1}
+                          </span>
+                          {paymentForm.items.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPaymentForm((prev) => ({
+                                  ...prev,
+                                  items: prev.items.filter((x) => x.id !== item.id)
+                                }))
+                              }
+                              className="text-red-500 hover:text-red-700 p-0.5 cursor-pointer"
+                            >
+                              <Icon name="trash-2" className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <textarea
+                          rows={2}
+                          placeholder="Nội dung chi tiết theo hóa đơn..."
+                          value={item.description}
+                          onChange={(e) => {
+                            const next = [...paymentForm.items];
+                            next[idx] = { ...next[idx], description: e.target.value };
+                            setPaymentForm({ ...paymentForm, items: next });
+                          }}
+                          className="w-full px-2.5 py-1.5 border border-slate-200 rounded text-xs"
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] text-slate-500">
+                              Khoản mục phí
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="Tùy chọn"
+                              value={item.expenseCode}
+                              onChange={(e) => {
+                                const next = [...paymentForm.items];
+                                next[idx] = { ...next[idx], expenseCode: e.target.value };
+                                setPaymentForm({ ...paymentForm, items: next });
+                              }}
+                              className="w-full px-2 py-1 border border-slate-200 rounded text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-slate-500">
+                              Số tiền (VNĐ)
+                            </label>
+                            <input
+                              type="text"
+                              value={formatCurrency(item.amount)}
+                              onChange={(e) => {
+                                const next = [...paymentForm.items];
+                                next[idx] = {
+                                  ...next[idx],
+                                  amount: e.target.value.replace(/[^\d]/g, '')
+                                };
+                                setPaymentForm({ ...paymentForm, items: next });
+                              }}
+                              className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-bold text-right text-[#00549A]"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="space-y-2.5 border border-slate-200 rounded-xl p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-700">
+                        Thông tin chuyển khoản / Người nhận tiền
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] text-slate-500">Hình thức:</span>
+                        <select
+                          value={paymentForm.paymentMethod}
+                          onChange={(e) =>
+                            setPaymentForm({ ...paymentForm, paymentMethod: e.target.value })
+                          }
+                          className="px-2 py-0.5 border border-slate-300 rounded text-xs font-bold"
+                        >
+                          <option value="CK">CK</option>
+                          <option value="Tiền mặt">Tiền mặt</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] text-slate-600 mb-0.5">
+                        Chủ tài khoản
+                      </label>
+                      <input
+                        type="text"
+                        value={paymentForm.accountHolder}
+                        onChange={(e) =>
+                          setPaymentForm({ ...paymentForm, accountHolder: e.target.value })
+                        }
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs uppercase"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] text-slate-600 mb-0.5">
+                          Số tài khoản
+                        </label>
+                        <input
+                          type="text"
+                          value={paymentForm.accountNumber}
+                          onChange={(e) =>
+                            setPaymentForm({ ...paymentForm, accountNumber: e.target.value })
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-600 mb-0.5">Ngân hàng</label>
+                        <input
+                          type="text"
+                          value={paymentForm.bankName}
+                          onChange={(e) =>
+                            setPaymentForm({ ...paymentForm, bankName: e.target.value })
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        Ngày lập giấy
+                      </label>
+                      <input
+                        type="date"
+                        value={paymentForm.signDate}
+                        onChange={(e) =>
+                          setPaymentForm({ ...paymentForm, signDate: e.target.value })
+                        }
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        Người phê duyệt
+                      </label>
+                      <input
+                        type="text"
+                        value={paymentForm.approverName}
+                        onChange={(e) =>
+                          setPaymentForm({ ...paymentForm, approverName: e.target.value })
+                        }
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        Kế toán trưởng
+                      </label>
+                      <input
+                        type="text"
+                        value={paymentForm.chiefAccountantName}
+                        onChange={(e) =>
+                          setPaymentForm({
+                            ...paymentForm,
+                            chiefAccountantName: e.target.value
+                          })
+                        }
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="pt-2 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handleExportPdfAndAutoSync('payment')}
+                      className="flex-1 min-w-[160px] py-2.5 px-4 bg-[#00549A] hover:bg-[#004077] text-white font-semibold rounded-xl text-sm flex items-center justify-center gap-2 shadow-xs transition cursor-pointer"
+                    >
+                      <Icon name="printer" className="w-4 h-4" />
+                      <span>Xuất PDF / In</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSaveDocument('payment', { actionLabel: 'Đã lưu' })}
+                      className="flex-1 min-w-[160px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-sm flex items-center justify-center gap-2 shadow-xs transition cursor-pointer"
+                    >
+                      <Icon name="save" className="w-4 h-4" />
+                      <span>{editingDocId ? 'Cập nhật' : 'Lưu'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="xl:col-span-7 print-only-container">
+                  <div className="no-print mb-2 flex items-center justify-between text-xs text-slate-500 px-1">
+                    <span className="font-medium flex items-center gap-1.5">
+                      <Icon name="eye" className="w-4 h-4 text-[#00549A]" />
+                      Bản xem trước chuẩn khổ giấy A4 (Times New Roman)
+                    </span>
+                    <span>Tự động căn lề khi xuất PDF</span>
+                  </div>
+                  <div className="overflow-x-auto pb-4">
+                    <A4DocumentPreview docType="payment" data={paymentForm} entities={entities} />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 3: DANH SÁCH THEO DÕI */}
+            {activeTab === 'list' && (
+              <div className="no-print space-y-5">
+                <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="font-bold text-sm text-slate-800">
+                      {isAdmin
+                        ? 'Danh sách quản lý tổng hợp (Tài khoản Admin)'
+                        : `Danh sách chứng từ của ${userProfile.displayName}`}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!isAdmin && (
+                        <button
+                          type="button"
+                          onClick={handleExportBackupJSON}
+                          className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-[#00549A] border border-blue-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Icon name="download" className="w-4 h-4" />
+                          <span>Xuất gói file (.json)</span>
+                        </button>
+                      )}
+                      {isAdmin && (
+                        <>
+                          <input
+                            ref={importInputRef}
+                            type="file"
+                            accept=".json"
+                            onChange={handleImportBackupJSON}
+                            className="hidden"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => importInputRef.current?.click()}
+                            className="px-3 py-2 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Icon name="upload" className="w-4 h-4" />
+                            <span>Nhận file từ nhân sự</span>
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleExportExcelCSV}
+                        className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                      >
+                        <Icon name="file-spreadsheet" className="w-4 h-4" />
+                        <span>Xuất Excel (.csv)</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                    <div className="lg:col-span-2 relative">
+                      <span className="absolute left-3 top-2.5 text-slate-400">
+                        <Icon name="search" className="w-4 h-4" />
+                      </span>
+                      <input
+                        type="text"
+                        placeholder="Tìm mã phiếu, người đề xuất, Showroom, nội dung..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-xs"
+                      />
+                    </div>
+                    <select
+                      value={filterType}
+                      onChange={(e) => setFilterType(e.target.value)}
+                      className="px-2.5 py-2 border border-slate-300 rounded-lg text-xs bg-white"
+                    >
+                      <option value="all">Tất cả loại phiếu</option>
+                      <option value="proposal">Phiếu đề xuất</option>
+                      <option value="payment">Giấy đề nghị thanh toán</option>
+                    </select>
+                    <select
+                      value={filterEntity}
+                      onChange={(e) => setFilterEntity(e.target.value)}
+                      className="px-2.5 py-2 border border-slate-300 rounded-lg text-xs bg-white"
+                    >
+                      <option value="all">Tất cả pháp nhân</option>
+                      {entities.map((ent) => (
+                        <option key={ent.id} value={ent.id}>
+                          {ent.name}
+                        </option>
+                      ))}
+                    </select>
+                    {isAdmin && (
+                      <>
+                        <select
+                          value={filterShowroom}
+                          onChange={(e) => setFilterShowroom(e.target.value)}
+                          className="px-2.5 py-2 border border-blue-300 bg-blue-50/50 rounded-lg text-xs font-medium text-[#00549A]"
+                        >
+                          <option value="all">Tất cả Showroom</option>
+                          {uniqueShowrooms.map((sr) => (
+                            <option key={sr} value={sr}>
+                              Showroom: {sr}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={filterUser}
+                          onChange={(e) => setFilterUser(e.target.value)}
+                          className="px-2.5 py-2 border border-purple-300 bg-purple-50/50 rounded-lg text-xs font-medium text-purple-900"
+                        >
+                          <option value="all">Tất cả nhân sự nhập</option>
+                          {uniqueCreators.map((u) => (
+                            <option key={u.uid} value={u.uid}>
+                              Nhân sự: {u.name}
+                            </option>
+                          ))}
+                        </select>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">
+                        <th className="py-3 px-4">Mã phiếu</th>
+                        <th className="py-3 px-3">Loại chứng từ</th>
+                        <th className="py-3 px-3">Pháp nhân</th>
+                        <th className="py-3 px-3">Showroom</th>
+                        <th className="py-3 px-3">Người đề xuất</th>
+                        <th className="py-3 px-3">Nội dung</th>
+                        <th className="py-3 px-3 text-right">Số tiền</th>
+                        <th className="py-3 px-3 text-center">Ngày lập</th>
+                        {isAdmin && <th className="py-3 px-3">Nhân sự tạo</th>}
+                        <th className="py-3 px-4 text-right">Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {visibleDocuments.length === 0 ? (
+                        <tr>
+                          <td colSpan={isAdmin ? 10 : 9} className="py-12 text-center text-slate-400">
+                            Chưa có phiếu nào được lưu.
+                          </td>
+                        </tr>
+                      ) : (
+                        visibleDocuments.map((item) => (
+                          <tr key={item.id} className="hover:bg-blue-50/40 transition">
+                            <td className="py-3 px-4 font-mono font-bold text-[#00549A]">
+                              {item.docCode}
+                            </td>
+                            <td className="py-3 px-3">
+                              {item.docType === 'proposal' ? 'Phiếu đề xuất' : 'Đề nghị thanh toán'}
+                            </td>
+                            <td className="py-3 px-3 font-semibold">{item.entityName}</td>
+                            <td className="py-3 px-3 whitespace-nowrap">
+                              {item.showroom ? (
+                                <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 font-semibold text-[11px]">
+                                  {item.showroom}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-3">{item.proposerName}</td>
+                            <td className="py-3 px-3 max-w-[260px] truncate">{item.summary}</td>
+                            <td className="py-3 px-3 text-right font-bold">
+                              {formatCurrency(item.totalAmount)}
+                            </td>
+                            <td className="py-3 px-3 text-center">{formatDateDMY(item.signDate)}</td>
+                            {isAdmin && (
+                              <td className="py-3 px-3">
+                                <span className="px-2 py-0.5 rounded bg-purple-50 text-purple-800 font-medium">
+                                  {item.creatorName || item.proposerName}
+                                </span>
+                              </td>
+                            )}
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setPreviewModalDoc(item)}
+                                className="p-1.5 text-[#00549A] hover:bg-blue-100 rounded-lg cursor-pointer"
+                              >
+                                <Icon name="printer" className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleEditDocument(item)}
+                                className="p-1.5 text-amber-600 hover:bg-amber-100 rounded-lg cursor-pointer"
+                              >
+                                <Icon name="edit-3" className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteConfirmId(item.id)}
+                                className="p-1.5 text-red-500 hover:bg-red-100 rounded-lg cursor-pointer"
+                              >
+                                <Icon name="trash-2" className="w-4 h-4" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 4: QUẢN LÝ PHÁP NHÂN */}
+            {activeTab === 'entities' && (
+              <div className="no-print max-w-4xl mx-auto bg-white rounded-2xl border border-slate-200 shadow-2xs p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                  <h2 className="font-bold text-lg text-[#00549A] flex items-center gap-2">
+                    <Icon name="building-2" className="w-5 h-5" />
+                    Danh sách Pháp nhân & Mã số thuế ({entities.length} đơn vị)
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => openAddEntityModal('entities_tab')}
+                    className="px-4 py-2 bg-[#00549A] hover:bg-[#004178] text-white font-semibold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Icon name="plus" className="w-4 h-4" />
+                    <span>Thêm pháp nhân mới</span>
+                  </button>
+                </div>
+
+                <div className="space-y-4">
+                  {entities.map((ent, index) => (
+                    <div
+                      key={ent.id}
+                      className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="font-bold text-sm text-[#00549A]">
+                          {index + 1}. {ent.name}
+                        </div>
+                        {entities.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteEntity(ent.id)}
+                            className="text-xs text-red-500 hover:text-red-700 cursor-pointer"
+                          >
+                            Xóa
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <input
+                          type="text"
+                          value={ent.name}
+                          onChange={(e) => {
+                            const copy = [...entities];
+                            copy[index] = { ...copy[index], name: e.target.value };
+                            setEntities(copy);
+                          }}
+                          className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold"
+                        />
+                        <input
+                          type="text"
+                          value={ent.taxCode}
+                          onChange={(e) => {
+                            const copy = [...entities];
+                            copy[index] = { ...copy[index], taxCode: e.target.value };
+                            setEntities(copy);
+                          }}
+                          className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold"
+                        />
+                        <input
+                          type="text"
+                          value={ent.address}
+                          onChange={(e) => {
+                            const copy = [...entities];
+                            copy[index] = { ...copy[index], address: e.target.value };
+                            setEntities(copy);
+                          }}
+                          className="sm:col-span-2 w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex justify-end pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      saveEntities(entities);
+                      showToast('Đã lưu cấu hình thông tin Pháp nhân!');
+                    }}
+                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-sm flex items-center gap-2 shadow-xs transition cursor-pointer"
+                  >
+                    <Icon name="save" className="w-4 h-4" />
+                    <span>Lưu toàn bộ cấu hình Pháp nhân</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 5: CẤP QUYỀN TRUY CẬP NHÂN SỰ (CHỈ DÀNH CHO TÀI KHOẢN MẸ) */}
+            {/* TAB 5: CẤP QUYỀN TRUY CẬP NHÂN SỰ (CHỈ DÀNH CHO TÀI KHOẢN ADMIN) */}
+            {activeTab === 'permissions' && isAdmin && (
+              <div className="no-print max-w-5xl mx-auto space-y-5">
+                <div className="bg-white rounded-2xl border border-purple-200 shadow-2xs p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div>
+                      <h2 className="font-bold text-lg text-purple-900 flex items-center gap-2">
+                        <Icon name="shield-check" className="w-5 h-5 text-purple-600" />
+                        Khởi tạo & Quản lý Cấp quyền Truy cập Nhân sự
+                      </h2>
+                      <p className="text-xs text-slate-600 mt-1">
+                        Tạo quyền truy cập riêng cho từng nhân sự kèm điểm <strong>Showroom</strong>.
+                        Nhân sự truy cập link riêng để lập, lưu và xuất PDF các chứng từ của mình.
+                      </p>
+                    </div>
+                  </div>
+
+                  <form
+                    onSubmit={handleAddStaffPermission}
+                    className="bg-purple-50/60 p-4 rounded-xl border border-purple-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
+                  >
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Họ tên nhân viên <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Ví dụ: Nguyễn Văn A"
+                        value={newStaffForm.name}
+                        onChange={(e) => setNewStaffForm({ ...newStaffForm, name: e.target.value })}
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-[#00549A] mb-1">
+                        Showroom / Điểm làm việc <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        list="thaco-showrooms-html"
+                        placeholder="VD: Showroom Dĩ An..."
+                        value={newStaffForm.showroom}
+                        onChange={(e) =>
+                          setNewStaffForm({ ...newStaffForm, showroom: e.target.value })
+                        }
+                        className="w-full px-3 py-2 bg-white border border-blue-300 rounded-lg text-xs font-semibold"
+                      />
+                      <datalist id="thaco-showrooms-html">
+                        <option value="Showroom Dĩ An" />
+                        <option value="Showroom An Sương" />
+                        <option value="Showroom Phú Nhuận" />
+                        <option value="Showroom Tây Ninh" />
+                        <option value="Showroom Bình Triệu" />
+                        <option value="Showroom Thủ Đức" />
+                      </datalist>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Bộ phận / Phòng ban
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Phòng Dịch vụ hỗ trợ KD"
+                        value={newStaffForm.department}
+                        onChange={(e) =>
+                          setNewStaffForm({ ...newStaffForm, department: e.target.value })
+                        }
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Email (Tùy chọn)
+                      </label>
+                      <input
+                        type="email"
+                        placeholder="nhanvien@thacoauto.vn"
+                        value={newStaffForm.email}
+                        onChange={(e) => setNewStaffForm({ ...newStaffForm, email: e.target.value })}
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="py-2 px-4 bg-purple-700 hover:bg-purple-800 text-white font-semibold rounded-lg text-xs flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+                    >
+                      <Icon name="plus" className="w-4 h-4" />
+                      <span>Cấp quyền & Tạo Link</span>
+                    </button>
+                  </form>
+
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">
+                          <th className="py-3 px-4">Nhân sự được cấp quyền</th>
+                          <th className="py-3 px-4">Showroom / Điểm làm việc</th>
+                          <th className="py-3 px-4">Bộ phận</th>
+                          <th className="py-3 px-4 text-center">Số phiếu đã lập</th>
+                          <th className="py-3 px-4 text-center">Trạng thái quyền</th>
+                          <th className="py-3 px-4 text-right">Thao tác & Link riêng</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-xs">
+                        {staffPermissions.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="py-8 text-center text-slate-400">
+                              Chưa có nhân sự nào trong danh sách phân quyền. Hãy nhập thông tin phía trên để tạo quyền!
+                            </td>
+                          </tr>
+                        ) : (
+                          staffPermissions.map((staff) => {
+                            const countDocs = documents.filter(
+                              (d) =>
+                                d.creatorUid === staff.id ||
+                                (d.creatorName || '').toLowerCase() === staff.name.toLowerCase()
+                            ).length;
+                            const personalUrl = buildPersonalStaffLink(staff.id);
+                            return (
+                              <tr key={staff.id} className="hover:bg-slate-50">
+                                <td className="py-3 px-4">
+                                  <div className="font-bold text-slate-900">{staff.name}</div>
+                                  <div className="text-[11px] text-slate-400">
+                                    {staff.email || `ID: ${staff.id}`}
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4">
+                                  <span className="px-2.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 font-semibold">
+                                    {staff.showroom || 'Chưa gắn Showroom'}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-slate-600">{staff.department}</td>
+                                <td className="py-3 px-4 text-center">
+                                  <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-[#00549A] font-bold">
+                                    {countDocs} phiếu
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleStaffActive(staff.id)}
+                                    className={`px-2.5 py-1 rounded-full font-semibold transition cursor-pointer ${
+                                      staff.active
+                                        ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                        : 'bg-red-100 text-red-700 hover:bg-red-200'
+                                    }`}
+                                  >
+                                    {staff.active ? 'Đang cho phép' : 'Đã khóa quyền'}
+                                  </button>
+                                </td>
+                                <td className="py-3 px-4 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        navigator.clipboard.writeText(personalUrl);
+                                        showToast(
+                                          `Đã sao chép Link phân quyền riêng của ${staff.name}!`
+                                        );
+                                      }}
+                                      className="px-3 py-1.5 bg-[#00549A] hover:bg-[#004077] text-white rounded-lg font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                      <Icon name="copy" className="w-3.5 h-3.5" />
+                                      <span>Sao chép Link riêng</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setDeleteStaffConfirmId(staff.id)}
+                                      title="Xóa người truy cập này"
+                                      className="p-1.5 text-red-500 hover:bg-red-50 border border-transparent hover:border-red-200 rounded-lg transition cursor-pointer"
+                                    >
+                                      <Icon name="trash-2" className="w-4 h-4" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+          </main>
+
+          {/* MODAL THÊM PHÁP NHÂN MỚI */}
+          {showAddEntityModal && (
+            <div className="no-print fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <h3 className="font-bold text-base text-[#00549A] flex items-center gap-2">
+                    <Icon name="building-2" className="w-5 h-5" />
+                    Thêm Pháp nhân mới vào hệ thống
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddEntityModal(false)}
+                    className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                  >
+                    <Icon name="x" className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <form onSubmit={handleCreateNewEntity} className="space-y-3.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Tên Pháp nhân / Công ty <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ví dụ: Công ty TNHH THACO AUTO Tải, Bus – TP.HCM"
+                      value={newEntityForm.name}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setNewEntityForm((prev) => ({
+                          ...prev,
+                          name: val,
+                          defaultRecipient: val ? `Ban lãnh đạo ${val}` : ''
+                        }));
+                      }}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Địa chỉ trụ sở
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Nhập địa chỉ trụ sở công ty..."
+                      value={newEntityForm.address}
+                      onChange={(e) =>
+                        setNewEntityForm({ ...newEntityForm, address: e.target.value })
+                      }
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Mã số thuế (MST)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Ví dụ: 3703030236"
+                        value={newEntityForm.taxCode}
+                        onChange={(e) =>
+                          setNewEntityForm({ ...newEntityForm, taxCode: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Kính gởi mặc định
+                      </label>
+                      <input
+                        type="text"
+                        value={newEntityForm.defaultRecipient}
+                        onChange={(e) =>
+                          setNewEntityForm({ ...newEntityForm, defaultRecipient: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                      />
+                    </div>
+                  </div>
+                  <div className="pt-2 flex justify-end gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddEntityModal(false)}
+                      className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      Hủy bỏ
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-4 py-2 bg-[#00549A] hover:bg-[#004178] text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Icon name="save" className="w-4 h-4" />
+                      <span>Lưu & Chọn pháp nhân này</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* MODAL XEM TRƯỚC & IN PDF */}
+          {previewModalDoc && (
+            <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex flex-col items-center overflow-y-auto p-4 print-only-container">
+              <div className="no-print max-w-[210mm] w-full bg-white rounded-xl p-3 mb-3 flex items-center justify-between shadow-lg">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-bold px-2 py-1 rounded bg-blue-100 text-[#00549A]">
+                    {previewModalDoc.docCode}
+                  </span>
+                  <span className="text-sm font-bold text-slate-800">
+                    {previewModalDoc.docType === 'proposal'
+                      ? 'Phiếu Đề Xuất'
+                      : 'Giấy Đề Nghị Thanh Toán'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="px-3.5 py-1.5 bg-[#00549A] hover:bg-[#004077] text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Icon name="printer" className="w-4 h-4" />
+                    <span>Xuất PDF / In A4</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const docToEdit = previewModalDoc;
+                      setPreviewModalDoc(null);
+                      handleEditDocument(docToEdit);
+                    }}
+                    className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Icon name="edit-3" className="w-3.5 h-3.5" />
+                    <span>Chỉnh sửa</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewModalDoc(null)}
+                    className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg cursor-pointer"
+                  >
+                    <Icon name="x" className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              <A4DocumentPreview
+                docType={previewModalDoc.docType}
+                data={previewModalDoc.formData}
+                entities={entities}
+              />
+            </div>
+          )}
+
+          {/* MODAL CHIA SẺ LINK PHÂN QUYỀN */}
+          {showShareModal && (
+            <div className="no-print fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
+                    <Icon name="share-2" className="w-5 h-5 text-[#00549A]" />
+                    Link Phân Quyền Nhập Biểu Mẫu
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowShareModal(false)}
+                    className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                  >
+                    <Icon name="x" className="w-5 h-5" />
+                  </button>
+                </div>
+                <div className="space-y-3 text-xs text-slate-600 leading-relaxed">
+                  <p>
+                    Gửi đường link bên dưới cho nhân sự (hoặc vào mục{' '}
+                    <strong>5. Cấp quyền Nhân sự</strong> để cấp link riêng cho từng người kèm
+                    Showroom):
+                  </p>
+                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center gap-2">
+                    <Icon name="link" className="w-4 h-4 text-[#00549A]" />
+                    <input
+                      type="text"
+                      readOnly
+                      value={staffShareUrl}
+                      className="w-full bg-transparent text-xs font-mono text-slate-800 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCopyShareLink}
+                      className="px-3 py-1.5 bg-[#00549A] hover:bg-[#004077] text-white rounded-lg font-semibold shrink-0 flex items-center gap-1 cursor-pointer"
+                    >
+                      <Icon name="copy" className="w-3.5 h-3.5" />
+                      <span>Sao chép</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* MODAL XÓA PHIẾU */}
+          {deleteConfirmId && (
+            <div className="no-print fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+              <div className="bg-white rounded-xl max-w-sm w-full p-5 shadow-xl space-y-4">
+                <h3 className="font-bold text-base text-slate-900">Xác nhận xóa chứng từ?</h3>
+                <p className="text-xs text-slate-600">
+                  Dữ liệu phiếu này sẽ bị xóa vĩnh viễn khỏi danh sách theo dõi.
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteConfirmId(null)}
+                    className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold cursor-pointer"
+                  >
+                    Hủy bỏ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteDocument(deleteConfirmId)}
+                    className="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold cursor-pointer"
+                  >
+                    Xóa chứng từ
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* MODAL XÓA NGƯỜI TRUY CẬP */}
+          {deleteStaffConfirmId && (
+            <div className="no-print fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+              <div className="bg-white rounded-xl max-w-sm w-full p-5 shadow-xl space-y-4">
+                <h3 className="font-bold text-base text-slate-900">Xác nhận xóa người truy cập?</h3>
+                <p className="text-xs text-slate-600">
+                  Nhân sự này sẽ bị thu hồi quyền truy cập qua link phân quyền (các chứng từ cũ
+                  người này đã lập vẫn được giữ nguyên trong hệ thống). Bạn có chắc chắn muốn xóa?
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteStaffConfirmId(null)}
+                    className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold cursor-pointer"
+                  >
+                    Hủy bỏ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteStaffPermission(deleteStaffConfirmId)}
+                    className="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold cursor-pointer"
+                  >
+                    Xóa người truy cập
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>

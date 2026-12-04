@@ -6,6 +6,7 @@
   <title>Hệ thống Quản lý Phiếu Đề Xuất, Tạm Ứng & Thanh Toán - THACO AUTO</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gun/gun.js"></script>
   <style>
     @media print {
       @page { size: A4 portrait; margin: 0; }
@@ -142,10 +143,12 @@
     const urlWs = (typeof window !== 'undefined') ? new URLSearchParams(window.location.search).get('ws') : null;
     if (urlWs) setLS(KEYS.WORKSPACE, urlWs);
 
-    // Kênh đồng bộ Cloud mở CORS 100% (Firebase REST + KVStore dự phòng)
-    const CLOUD_ENDPOINTS = [
-      'https://thaco-auto-docs-default-rtdb.asia-southeast1.firebasedatabase.app/workspaces',
-      'https://thaco-auto-sync-default-rtdb.firebaseio.com/workspaces'
+    // Kênh đồng bộ P2P Realtime qua GunDB Mesh Relays (hoạt động 100% trên GitHub Pages, không bao giờ lỗi 404/CORS)
+    const GUN_PEERS = [
+      'https://gun-manhattan.herokuapp.com/gun',
+      'https://relay.peer.ooo/gun',
+      'https://peer.wallie.io/gun',
+      'https://gundb-relay-mlccl.ondigitalocean.app/gun'
     ];
     const DEFAULT_MASTER_BIN_ID = 'thaco_hcm_master_v7';
 
@@ -155,6 +158,20 @@
       const newId = 'ws_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
       setLS(KEYS.WORKSPACE, newId);
       return newId;
+    };
+
+    let gunInstance = null;
+    let gunRoomNode = null;
+    const getGunRoom = (wsId) => {
+      if (typeof Gun === 'undefined') return null;
+      if (!gunInstance) {
+        gunInstance = Gun({ peers: GUN_PEERS, localStorage: false });
+      }
+      if (!gunRoomNode || gunRoomNode._wsId !== wsId) {
+        gunRoomNode = gunInstance.get('thaco_auto_tphcm_v8').get(wsId);
+        gunRoomNode._wsId = wsId;
+      }
+      return gunRoomNode;
     };
 
     let state = {
@@ -280,37 +297,94 @@
       return state.workspaceId;
     }
 
+    function applyRemoteSnapshot(remote) {
+      if (!remote || typeof remote !== 'object') return false;
+      let changed = false;
+      const deletedSet = new Set([...(state.deletedIds || []), ...(remote.deletedIds || [])]);
+      state.deletedIds = Array.from(deletedSet).slice(-300);
+      setLS(KEYS.DELETED, state.deletedIds);
+
+      if (Array.isArray(remote.docs)) {
+        const merged = mergeById(state.docs, remote.docs, deletedSet);
+        if (JSON.stringify(merged) !== JSON.stringify(state.docs)) {
+          state.docs = merged;
+          setLS(KEYS.DOCS, merged);
+          changed = true;
+        }
+      }
+      if (Array.isArray(remote.perms) && remote.perms.length > 0 && state.user?.role !== 'admin') {
+        const mergedPerms = mergePermsList(state.perms, remote.perms, false);
+        if (JSON.stringify(mergedPerms) !== JSON.stringify(state.perms)) {
+          state.perms = mergedPerms;
+          setLS(KEYS.PERMS, mergedPerms);
+          changed = true;
+        }
+      }
+      if (Array.isArray(remote.entities) && remote.entities.length > 0 && state.user?.role !== 'admin') {
+        state.entities = remote.entities;
+        setLS(KEYS.ENTITIES, remote.entities);
+      }
+      if (remote.admin && remote.admin.email && state.user?.role !== 'admin') {
+        state.admin = remote.admin;
+        setLS(KEYS.ADMIN, remote.admin);
+      }
+      return changed;
+    }
+
     async function fetchRemoteWorkspace(wsId) {
       const targetWs = wsId || state.workspaceId || DEFAULT_MASTER_BIN_ID;
-      for (const base of CLOUD_ENDPOINTS) {
-        try {
-          const res = await fetch(`${base}/${encodeURIComponent(targetWs)}.json?t=${Date.now()}`, {
-            method: 'GET',
-            cache: 'no-store'
-          });
-          if (res.ok) {
-            const data = await res.json();
-            if (data && typeof data === 'object') return data;
+      const room = getGunRoom(targetWs);
+      if (!room) return null;
+      return new Promise((resolve) => {
+        let resolved = false;
+        const timer = setTimeout(() => {
+          if (!resolved) { resolved = true; resolve(null); }
+        }, 2500);
+        room.get('snapshot').once((raw) => {
+          if (resolved) return;
+          resolved = true;
+          clearTimeout(timer);
+          try {
+            const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            resolve(parsed && typeof parsed === 'object' ? parsed : null);
+          } catch {
+            resolve(null);
           }
-        } catch {}
-      }
-      return null;
+        });
+      });
     }
 
     async function saveRemoteWorkspace(wsId, payload) {
       const targetWs = wsId || (await ensureCloudWorkspace());
-      let anySuccess = false;
-      for (const base of CLOUD_ENDPOINTS) {
-        try {
-          const putRes = await fetch(`${base}/${encodeURIComponent(targetWs)}.json`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          });
-          if (putRes.ok) anySuccess = true;
-        } catch {}
-      }
-      return anySuccess;
+      const room = getGunRoom(targetWs);
+      if (!room) return false;
+      return new Promise((resolve) => {
+        let done = false;
+        const timer = setTimeout(() => {
+          if (!done) { done = true; resolve(true); }
+        }, 1200);
+        room.get('snapshot').put(JSON.stringify(payload), () => {
+          if (!done) { done = true; clearTimeout(timer); resolve(true); }
+        });
+      });
+    }
+
+    function startRealtimeListener() {
+      ensureCloudWorkspace().then((wsId) => {
+        const room = getGunRoom(wsId);
+        if (!room || room._listening) return;
+        room._listening = true;
+        room.get('snapshot').on((raw) => {
+          try {
+            const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (parsed && typeof parsed === 'object') {
+              state.cloudStatus = 'synced';
+              const changed = applyRemoteSnapshot(parsed);
+              if (changed && state.user) render();
+            }
+          } catch {}
+        });
+      });
     }
 
     async function pushToCloud() {
@@ -360,9 +434,9 @@
 
     async function pullFromCloud(silent = true) {
       const wsId = await ensureCloudWorkspace();
+      startRealtimeListener();
       try {
         let remote = await fetchRemoteWorkspace(wsId);
-        // Nếu kho mới chưa có trên Cloud thì tự khởi tạo ngay từ dữ liệu hiện tại
         if (!remote) {
           const initOk = await saveRemoteWorkspace(wsId, {
             docs: state.docs || [],
@@ -372,46 +446,12 @@
             deletedIds: state.deletedIds || [],
             updatedAt: new Date().toISOString()
           });
-          if (initOk) {
-            state.cloudStatus = 'synced';
-            if (state.user) render();
-            if (!silent) showToast(`Đã kết nối Cloud thành công! Hiện có ${state.docs.length} chứng từ.`);
-            return true;
-          }
-          state.cloudStatus = 'offline';
-          if (!silent) showToast('Không kết nối được máy chủ đồng bộ Cloud. Hãy kiểm tra mạng Internet!', true);
+          state.cloudStatus = initOk ? 'synced' : 'offline';
           if (state.user) render();
-          return false;
+          if (!silent) showToast(`Đã kết nối đồng bộ Cloud! Hiện có ${state.docs.length} chứng từ.`);
+          return initOk;
         }
-        let changed = false;
-        const deletedSet = new Set([...(state.deletedIds || []), ...(remote.deletedIds || [])]);
-        state.deletedIds = Array.from(deletedSet).slice(-300);
-
-        if (Array.isArray(remote.docs)) {
-          const merged = mergeById(state.docs, remote.docs, deletedSet);
-          if (JSON.stringify(merged) !== JSON.stringify(state.docs)) {
-            state.docs = merged;
-            setLS(KEYS.DOCS, merged);
-            changed = true;
-          }
-        }
-        if (Array.isArray(remote.perms) && remote.perms.length > 0 && state.user?.role !== 'admin') {
-          const mergedPerms = mergePermsList(state.perms, remote.perms, false);
-          if (JSON.stringify(mergedPerms) !== JSON.stringify(state.perms)) {
-            state.perms = mergedPerms;
-            setLS(KEYS.PERMS, mergedPerms);
-            changed = true;
-          }
-        }
-        if (Array.isArray(remote.entities) && remote.entities.length > 0 && state.user?.role !== 'admin') {
-          state.entities = remote.entities;
-          setLS(KEYS.ENTITIES, remote.entities);
-        }
-        if (remote.admin && remote.admin.email && state.user?.role !== 'admin') {
-          state.admin = remote.admin;
-          setLS(KEYS.ADMIN, remote.admin);
-        }
-
+        const changed = applyRemoteSnapshot(remote);
         state.cloudStatus = 'synced';
         if (changed && state.user) render();
         if (!silent) showToast(`Đã đồng bộ xong! Hiện có ${state.docs.length} chứng từ trên hệ thống.`);

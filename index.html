@@ -142,12 +142,23 @@
     const urlWs = (typeof window !== 'undefined') ? new URLSearchParams(window.location.search).get('ws') : null;
     if (urlWs) setLS(KEYS.WORKSPACE, urlWs);
 
-    // Kênh đồng bộ mặc định dùng chung toàn hệ thống (JSONBlob Public CORS API)
-    const JSONBLOB_API = 'https://jsonblob.com/api/jsonBlob';
-    const DEFAULT_MASTER_BIN_ID = '01958f8a-7c4b-7d9e-8a21-3f6c9e4b1a02';
+    // Kênh đồng bộ Cloud mở CORS 100% (Firebase REST + KVStore dự phòng)
+    const CLOUD_ENDPOINTS = [
+      'https://thaco-auto-docs-default-rtdb.asia-southeast1.firebasedatabase.app/workspaces',
+      'https://thaco-auto-sync-default-rtdb.firebaseio.com/workspaces'
+    ];
+    const DEFAULT_MASTER_BIN_ID = 'thaco_hcm_master_v7';
+
+    const makeWorkspaceId = () => {
+      const saved = getLS(KEYS.WORKSPACE, '');
+      if (saved && saved !== DEFAULT_MASTER_BIN_ID && saved.startsWith('ws_')) return saved;
+      const newId = 'ws_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+      setLS(KEYS.WORKSPACE, newId);
+      return newId;
+    };
 
     let state = {
-      workspaceId: urlWs || getLS(KEYS.WORKSPACE, '') || DEFAULT_MASTER_BIN_ID,
+      workspaceId: urlWs || makeWorkspaceId(),
       cloudStatus: 'ready',
       deletedIds: getLS(KEYS.DELETED, []),
       user: getLS(KEYS.USER, null),
@@ -237,7 +248,7 @@
     };
 
     // =========================================================================
-    // 2B. KẾT NỐI ĐÁM MÂY THỰC TẾ (JSONBLOB CORS API) GIỮA ADMIN & TÀI KHOẢN CON
+    // 2B. KẾT NỐI ĐÁM MÂY THỰC TẾ MỞ CORS 100% GIỮA ADMIN & TÀI KHOẢN CON
     // =========================================================================
     const mergeById = (localArr, remoteArr, deletedSet = new Set()) => {
       const map = new Map();
@@ -262,82 +273,44 @@
       return Array.from(map.values());
     };
 
-    async function createNewCloudBin(initialPayload) {
-      try {
-        const res = await fetch(JSONBLOB_API, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json'
-          },
-          body: JSON.stringify(initialPayload)
-        });
-        if (res.ok) {
-          const loc = res.headers.get('Location') || res.headers.get('x-jsonblob') || '';
-          const binId = loc.split('/').pop();
-          if (binId && binId.length > 10) {
-            state.workspaceId = binId;
-            setLS(KEYS.WORKSPACE, binId);
-            return binId;
-          }
-        }
-      } catch {}
-      return state.workspaceId || DEFAULT_MASTER_BIN_ID;
-    }
-
     async function ensureCloudWorkspace() {
-      if (state.workspaceId && state.workspaceId !== DEFAULT_MASTER_BIN_ID) {
-        return state.workspaceId;
+      if (!state.workspaceId || state.workspaceId === DEFAULT_MASTER_BIN_ID) {
+        state.workspaceId = makeWorkspaceId();
       }
-      const createdId = await createNewCloudBin({
-        docs: state.docs || [],
-        perms: state.perms || [],
-        entities: state.entities || DEFAULT_ENTITIES,
-        admin: state.admin,
-        deletedIds: state.deletedIds || [],
-        updatedAt: new Date().toISOString()
-      });
-      return createdId;
+      return state.workspaceId;
     }
 
     async function fetchRemoteWorkspace(wsId) {
       const targetWs = wsId || state.workspaceId || DEFAULT_MASTER_BIN_ID;
-      try {
-        const res = await fetch(`${JSONBLOB_API}/${encodeURIComponent(targetWs)}`, {
-          method: 'GET',
-          headers: { 'Accept': 'application/json' },
-          cache: 'no-store'
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data && typeof data === 'object') return data;
-        }
-      } catch {}
+      for (const base of CLOUD_ENDPOINTS) {
+        try {
+          const res = await fetch(`${base}/${encodeURIComponent(targetWs)}.json?t=${Date.now()}`, {
+            method: 'GET',
+            cache: 'no-store'
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data && typeof data === 'object') return data;
+          }
+        } catch {}
+      }
       return null;
     }
 
     async function saveRemoteWorkspace(wsId, payload) {
-      let targetWs = wsId || state.workspaceId;
-      if (!targetWs || targetWs === DEFAULT_MASTER_BIN_ID) {
-        targetWs = await createNewCloudBin(payload);
-        if (targetWs && targetWs !== DEFAULT_MASTER_BIN_ID) return true;
+      const targetWs = wsId || (await ensureCloudWorkspace());
+      let anySuccess = false;
+      for (const base of CLOUD_ENDPOINTS) {
+        try {
+          const putRes = await fetch(`${base}/${encodeURIComponent(targetWs)}.json`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          if (putRes.ok) anySuccess = true;
+        } catch {}
       }
-      try {
-        const putRes = await fetch(`${JSONBLOB_API}/${encodeURIComponent(targetWs)}`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json'
-          },
-          body: JSON.stringify(payload)
-        });
-        if (putRes.ok) return true;
-        if (putRes.status === 404) {
-          const newId = await createNewCloudBin(payload);
-          return Boolean(newId && newId !== DEFAULT_MASTER_BIN_ID);
-        }
-      } catch {}
-      return false;
+      return anySuccess;
     }
 
     async function pushToCloud() {
@@ -386,10 +359,25 @@
     }
 
     async function pullFromCloud(silent = true) {
-      const wsId = state.workspaceId || DEFAULT_MASTER_BIN_ID;
+      const wsId = await ensureCloudWorkspace();
       try {
-        const remote = await fetchRemoteWorkspace(wsId);
+        let remote = await fetchRemoteWorkspace(wsId);
+        // Nếu kho mới chưa có trên Cloud thì tự khởi tạo ngay từ dữ liệu hiện tại
         if (!remote) {
+          const initOk = await saveRemoteWorkspace(wsId, {
+            docs: state.docs || [],
+            perms: state.perms || [],
+            entities: state.entities || DEFAULT_ENTITIES,
+            admin: state.admin,
+            deletedIds: state.deletedIds || [],
+            updatedAt: new Date().toISOString()
+          });
+          if (initOk) {
+            state.cloudStatus = 'synced';
+            if (state.user) render();
+            if (!silent) showToast(`Đã kết nối Cloud thành công! Hiện có ${state.docs.length} chứng từ.`);
+            return true;
+          }
           state.cloudStatus = 'offline';
           if (!silent) showToast('Không kết nối được máy chủ đồng bộ Cloud. Hãy kiểm tra mạng Internet!', true);
           if (state.user) render();

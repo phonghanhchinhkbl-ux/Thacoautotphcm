@@ -58,15 +58,15 @@
 
     const DEFAULT_SIGNERS = [
       { id: 'sig_1', title: 'Phê duyệt', name: 'Đỗ Văn Thắng', isProposer: false, showDate: false },
-      { id: 'sig_2', title: 'Kế toán trưởng', name: 'Bùi Thị Ninh', isProposer: false, showDate: false },
-      { id: 'sig_3', title: 'Người đề xuất', name: 'Phạm Mạnh Hùng', isProposer: true, showDate: true }
+      { id: 'sig_2', title: 'Kế toán trưởng', name: 'Cao Quốc Lộc', isProposer: false, showDate: false },
+      { id: 'sig_3', title: 'Người đề xuất', name: '', isProposer: true, showDate: true }
     ];
 
     const DEFAULT_ADVANCE_SIGNERS = [
       { id: 'adv_s1', title: 'Phê Duyệt', name: 'Đỗ Văn Thắng', isProposer: false, showDate: false },
-      { id: 'adv_s2', title: 'Phòng TCKT', name: '', isProposer: false, showDate: false },
-      { id: 'adv_s3', title: 'Phòng QTVP & ASĐS', name: 'Phạm Mạnh Hùng', isProposer: false, showDate: false },
-      { id: 'adv_s4', title: 'Người đề nghị', name: 'Nguyễn Nguyên Phúc', isProposer: true, showDate: true }
+      { id: 'adv_s2', title: 'Kế toán trưởng', name: 'Cao Quốc Lộc', isProposer: false, showDate: false },
+      { id: 'adv_s3', title: 'Phòng QTVP & ASĐS', name: '', isProposer: false, showDate: false },
+      { id: 'adv_s4', title: 'Người đề nghị', name: '', isProposer: true, showDate: true }
     ];
 
     const isDieuBangEntity = (entityId = '', entityName = '') => {
@@ -193,13 +193,13 @@
         entityTaxCode: DEFAULT_ENTITIES[0].taxCode,
         showroom: 'Showroom Dĩ An',
         recipient: 'Ban lãnh đạo THACO AUTO TP.HCM',
-        proposerName: 'Phạm Mạnh Hùng',
-        department: 'Phòng Dịch vụ hỗ trợ kinh doanh',
-        reason: 'Đề xuất mua laptop hỗ trợ phục vụ máy chuẩn đoán xưởng Kia - Mazda Showroom Dĩ An (theo nội dung tờ trình 134/2026/TTr-THACO AUTO HCM đã được BLĐ phê duyệt ngày 13/4/2026)',
-        estimatedCost: '18000000',
-        usageDate: '2026-04-25',
+        proposerName: '',
+        department: '',
+        reason: '',
+        estimatedCost: '',
+        usageDate: '',
         signLocation: '',
-        signDate: '2026-04-24',
+        signDate: new Date().toISOString().slice(0, 10),
         signers: JSON.parse(JSON.stringify(DEFAULT_SIGNERS))
       },
       payment: {
@@ -208,16 +208,16 @@
         entityAddress: DEFAULT_ENTITIES[0].address,
         entityTaxCode: DEFAULT_ENTITIES[0].taxCode,
         showroom: 'Showroom Dĩ An',
-        proposerName: 'Phạm Mạnh Hùng',
-        department: 'Phòng Dịch vụ hỗ trợ kinh doanh',
-        generalContent: 'Thanh toán chi phí laptop tiếp nhận từ THACO AUTO về THACO AUTO TP.HCM cho 2 nhân sự (Hoàng Thị Thuỳ Dương và Nguyễn Minh Tri)',
-        items: [{ id: 'item_1', description: 'Thanh toán chi phí laptop tiếp nhận từ THACO AUTO về THACO AUTO TP.HCM cho 2 nhân sự (Hoàng Thị Thuỳ Dương và Nguyễn Minh Tri) theo hoá đơn 275', expenseCode: '', amount: '16263809' }],
+        proposerName: '',
+        department: '',
+        generalContent: '',
+        items: [{ id: 'item_1', description: '', expenseCode: '', amount: '' }],
         paymentMethod: 'CK',
-        accountHolder: 'CÔNG TY TRÁCH NHIỆM HỮU HẠN THACO AUTO',
-        accountNumber: '166704070000115',
-        bankName: 'Ngân hàng TMCP Phát Triển Thành Phố Hồ Chí Minh',
+        accountHolder: '',
+        accountNumber: '',
+        bankName: '',
         signLocation: '',
-        signDate: '2026-04-25',
+        signDate: new Date().toISOString().slice(0, 10),
         signers: JSON.parse(JSON.stringify(DEFAULT_SIGNERS))
       },
       advance: {
@@ -226,14 +226,14 @@
         entityAddress: DEFAULT_ENTITIES[0].address,
         entityTaxCode: DEFAULT_ENTITIES[0].taxCode,
         showroom: 'Showroom Dĩ An',
-        proposerName: 'Nguyễn Nguyên Phúc',
-        department: 'Phòng QTVP & ASĐS',
-        items: [{ id: 'adv_1', description: 'Chi phí dịch vụ đăng ký, đăng kiểm xe Peugeot biển số: 51K - 978.29', amount: '5000000' }],
-        accountHolder: 'Nguyễn Nguyên Phúc',
-        accountNumber: '0181000776953',
-        bankName: 'Ngân hàng Vietcombank',
-        signLocation: 'TP.Hồ Chí Minh',
-        signDate: '2026-11-26',
+        proposerName: '',
+        department: '',
+        items: [{ id: 'adv_1', description: '', amount: '' }],
+        accountHolder: '',
+        accountNumber: '',
+        bankName: '',
+        signLocation: '',
+        signDate: new Date().toISOString().slice(0, 10),
         signers: JSON.parse(JSON.stringify(DEFAULT_ADVANCE_SIGNERS))
       },
       advance_settlement: {
@@ -242,20 +242,20 @@
         entityAddress: DEFAULT_ENTITIES[0].address,
         entityTaxCode: DEFAULT_ENTITIES[0].taxCode,
         showroom: 'Showroom Dĩ An',
-        proposerName: 'Nguyễn Nguyên Phúc',
-        department: 'Phòng QTVP & ASĐS',
-        generalContent: 'Thanh toán tạm ứng chi phí dịch vụ đăng ký, đăng kiểm xe Peugeot biển số: 51K - 978.29 tại CÔNG TY TNHH THACO AUTO TP. HCM',
-        advancedAmount: '5000000',
+        proposerName: '',
+        department: '',
+        generalContent: '',
+        advancedAmount: '',
         items: [{
           id: 'as_1',
-          description: 'Thanh toán tạm ứng chi phí dịch vụ đăng ký, đăng kiểm xe Peugeot biển số: 51K - 978.29 tại CÔNG TY TNHH THACO AUTO TP. HCM\nTheo hoá đơn số: 26294, ngày 02/12/2026\nTheo biên lai thu tiền thuế, phí, lệ phí số: 26718, ngày 02/12/2026',
-          amount: '7090344'
+          description: '',
+          amount: ''
         }],
-        accountHolder: 'Nguyễn Nguyên Phúc',
-        accountNumber: '0181000776953',
-        bankName: 'Ngân hàng Vietcombank',
-        signLocation: 'TP. HCM',
-        signDate: '2026-12-02',
+        accountHolder: '',
+        accountNumber: '',
+        bankName: '',
+        signLocation: '',
+        signDate: new Date().toISOString().slice(0, 10),
         signers: JSON.parse(JSON.stringify(DEFAULT_ADVANCE_SIGNERS))
       }
     };
@@ -581,9 +581,9 @@
         ? `${locPrefix}${dateText.charAt(0).toLowerCase() + dateText.slice(1)}`
         : dateText;
       return `
-        <div class="mt-5">
-          ${hasSignDate ? `<div class="text-right italic text-[11.5pt] mb-1.5 pr-2">${fullDateLine}</div>` : ''}
-          <div class="grid text-center gap-2 items-start" style="grid-template-columns: repeat(${signers.length}, minmax(0, 1fr));">
+        <div class="mt-6">
+          ${hasSignDate ? `<div class="text-right italic text-[11.5pt] mb-2 pr-2">${fullDateLine}</div>` : ''}
+          <div class="grid text-center gap-3 items-start" style="grid-template-columns: repeat(${signers.length}, minmax(0, 1fr));">
             ${signers.map(s => `
               <div class="font-bold leading-snug px-1" style="font-size:${signers.length >= 4 ? '11pt' : '12pt'};">
                 ${esc(s.title)}
@@ -591,7 +591,7 @@
             `).join('')}
           </div>
           <div class="h-24"></div>
-          <div class="grid text-center font-bold gap-2 items-start" style="grid-template-columns: repeat(${signers.length}, minmax(0, 1fr));">
+          <div class="grid text-center font-bold gap-3 items-start" style="grid-template-columns: repeat(${signers.length}, minmax(0, 1fr));">
             ${signers.map(s => `
               <div class="leading-snug px-1" style="font-size:${signers.length >= 4 ? '11pt' : '12pt'};">
                 ${esc(s.isProposer ? data.proposerName : s.name)}

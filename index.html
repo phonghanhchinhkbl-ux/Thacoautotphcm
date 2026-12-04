@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Hệ thống Quản lý Phiếu Đề Xuất, Tạm Ứng & Thanh Toán - THACO AUTO</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
   <style>
     @media print {
       @page { size: A4 portrait; margin: 0; }
@@ -1479,6 +1480,72 @@
       showToast('Đã cập nhật Email & Mật khẩu Tài khoản Admin!');
     };
 
+    window.exportFullBackup = () => {
+      const backupData = {
+        app: 'THACO_AUTO_DOCS_SYSTEM',
+        version: 'v5',
+        exportedAt: new Date().toISOString(),
+        workspaceId: state.workspaceId || '',
+        admin: state.admin,
+        entities: state.entities,
+        perms: state.perms,
+        docs: state.docs,
+        deletedIds: state.deletedIds || []
+      };
+      const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `BACKUP_THACO_AUTO_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      showToast('Đã tải tệp Sao lưu toàn bộ dữ liệu (.json) về máy tính!');
+    };
+
+    window.triggerRestoreBackup = () => {
+      const inp = document.getElementById('backup-restore-input');
+      if (inp) inp.click();
+    };
+
+    window.handleRestoreBackupFile = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        if (!parsed || (!Array.isArray(parsed.docs) && !Array.isArray(parsed.perms))) {
+          showToast('Tệp sao lưu không đúng định dạng hệ thống!', true);
+          e.target.value = '';
+          return;
+        }
+        if (Array.isArray(parsed.docs)) {
+          state.docs = parsed.docs;
+          setLS(KEYS.DOCS, state.docs);
+        }
+        if (Array.isArray(parsed.perms)) {
+          state.perms = parsed.perms;
+          setLS(KEYS.PERMS, state.perms);
+        }
+        if (Array.isArray(parsed.entities) && parsed.entities.length > 0) {
+          state.entities = parsed.entities;
+          setLS(KEYS.ENTITIES, state.entities);
+        }
+        if (parsed.admin && parsed.admin.email) {
+          state.admin = parsed.admin;
+          setLS(KEYS.ADMIN, state.admin);
+        }
+        if (Array.isArray(parsed.deletedIds)) {
+          state.deletedIds = parsed.deletedIds;
+          setLS(KEYS.DELETED, state.deletedIds);
+        }
+        await pushToCloud();
+        showToast(`Khôi phục thành công ${state.docs.length} chứng từ & ${state.perms.length} tài khoản nhân sự!`);
+        render();
+      } catch {
+        showToast('Không thể đọc tệp sao lưu. Vui lòng kiểm tra lại file!', true);
+      } finally {
+        e.target.value = '';
+      }
+    };
+
     window.exportExcelCSV = () => {
       const list = getFilteredDocs();
       const typeNames = {
@@ -1487,24 +1554,58 @@
         advance: 'Giấy đề nghị tạm ứng',
         advance_settlement: 'Giấy đề nghị thanh toán tạm ứng'
       };
-      const headers = ['Mã phiếu', 'Loại chứng từ', 'Pháp nhân', 'Showroom', 'Người đề xuất', 'Bộ phận', 'Nội dung', 'Số tiền', 'Ngày lập'];
-      const rows = list.map(d => [
-        d.docCode,
-        typeNames[d.docType] || d.docType,
-        `"${(d.entityName || '').replace(/"/g,'""')}"`,
-        `"${(d.showroom || '').replace(/"/g,'""')}"`,
-        `"${(d.proposerName || '').replace(/"/g,'""')}"`,
-        `"${(d.department || '').replace(/"/g,'""')}"`,
-        `"${(d.summary || '').replace(/"/g,'""')}"`,
-        d.totalAmount || 0,
-        fmtDMY(d.signDate)
-      ]);
-      const csv = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-      a.download = `Danh_sach_chung_tu_THACO_${new Date().toISOString().slice(0,10)}.csv`;
-      a.click();
-      showToast('Đã xuất danh sách ra file Excel (.csv)!');
+      const rows = list.map((d, idx) => ({
+        'STT': idx + 1,
+        'Mã phiếu': d.docCode || '',
+        'Loại chứng từ': typeNames[d.docType] || d.docType,
+        'Pháp nhân': d.entityName || '',
+        'Showroom / Điểm làm việc': d.showroom || '',
+        'Người đề xuất': d.proposerName || '',
+        'Bộ phận': d.department || '',
+        'Nội dung': d.summary || '',
+        'Số tiền (VNĐ)': Number(d.totalAmount) || 0,
+        'Ngày lập': fmtDMY(d.signDate)
+      }));
+
+      if (typeof XLSX !== 'undefined') {
+        const ws = XLSX.utils.json_to_sheet(rows);
+        ws['!cols'] = [
+          { wch: 6 },  // STT
+          { wch: 18 }, // Mã phiếu
+          { wch: 26 }, // Loại chứng từ
+          { wch: 38 }, // Pháp nhân
+          { wch: 24 }, // Showroom
+          { wch: 22 }, // Người đề xuất
+          { wch: 26 }, // Bộ phận
+          { wch: 48 }, // Nội dung
+          { wch: 18 }, // Số tiền
+          { wch: 14 }  // Ngày lập
+        ];
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'DanhSachChungTu');
+        XLSX.writeFile(wb, `Danh_sach_chung_tu_THACO_${new Date().toISOString().slice(0, 10)}.xlsx`);
+        showToast('Đã xuất danh sách ra file Excel (.xlsx) thành công!');
+      } else {
+        const headers = ['STT', 'Mã phiếu', 'Loại chứng từ', 'Pháp nhân', 'Showroom', 'Người đề xuất', 'Bộ phận', 'Nội dung', 'Số tiền', 'Ngày lập'];
+        const csvRows = rows.map(r => [
+          r['STT'],
+          r['Mã phiếu'],
+          r['Loại chứng từ'],
+          `"${String(r['Pháp nhân']).replace(/"/g, '""')}"`,
+          `"${String(r['Showroom / Điểm làm việc']).replace(/"/g, '""')}"`,
+          `"${String(r['Người đề xuất']).replace(/"/g, '""')}"`,
+          `"${String(r['Bộ phận']).replace(/"/g, '""')}"`,
+          `"${String(r['Nội dung']).replace(/"/g, '""')}"`,
+          r['Số tiền (VNĐ)'],
+          r['Ngày lập']
+        ]);
+        const csv = '\uFEFF' + [headers.join(','), ...csvRows.map(r => r.join(','))].join('\n');
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+        a.download = `Danh_sach_chung_tu_THACO_${new Date().toISOString().slice(0, 10)}.csv`;
+        a.click();
+        showToast('Đã xuất danh sách ra file Excel!');
+      }
     };
 
     // Lọc danh sách theo quyền (Admin thấy tất cả; Nhân sự thấy phiếu của mình + toàn bộ showroom khác nếu được cấp quyền, TRỪ phiếu của Admin)
@@ -1977,9 +2078,14 @@
                   <span class="font-bold text-sm text-slate-800">${isAdmin ? 'Danh sách quản lý tổng hợp (Tài khoản Admin)' : 'Danh sách chứng từ (' + esc(state.user.displayName) + ')'}</span>
                   ${!isAdmin && state.user.canViewAllShowrooms ? '<span class="ml-2 px-2 py-0.5 bg-purple-100 text-purple-800 rounded text-[11px] font-semibold">Đang bật quyền xem toàn bộ Showroom</span>' : ''}
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                   <button type="button" onclick="pullFromCloud(false)" class="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-[#00549A] border border-blue-200 rounded-lg text-xs font-semibold cursor-pointer">↻ Làm mới dữ liệu</button>
-                  <button type="button" onclick="exportExcelCSV()" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer">Xuất Excel (.csv)</button>
+                  ${isAdmin ? `
+                    <button type="button" onclick="exportFullBackup()" class="px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-semibold cursor-pointer">⬇ Sao lưu dữ liệu (.json)</button>
+                    <button type="button" onclick="triggerRestoreBackup()" class="px-3 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold cursor-pointer">⬆ Khôi phục Backup</button>
+                    <input id="backup-restore-input" type="file" accept=".json,application/json" onchange="handleRestoreBackupFile(event)" class="hidden" />
+                  ` : ''}
+                  <button type="button" onclick="exportExcelCSV()" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer">Xuất Excel (.xlsx)</button>
                 </div>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">

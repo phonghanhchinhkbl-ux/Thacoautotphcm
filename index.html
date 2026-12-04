@@ -79,6 +79,32 @@
 
     const CLOUD_SYNC_ENDPOINT = 'https://jsonblob.com/api/jsonBlob';
 
+    // Mã hóa / giải mã an toàn chuỗi UTF-8 (tiếng Việt có dấu) cho link phân quyền
+    const encodeUtf8Base64 = (obj) => {
+      try {
+        const json = JSON.stringify(obj);
+        const bytes = new TextEncoder().encode(json);
+        let bin = '';
+        bytes.forEach((b) => (bin += String.fromCharCode(b)));
+        return btoa(bin);
+      } catch {
+        return '';
+      }
+    };
+
+    const decodeUtf8Base64 = (str) => {
+      try {
+        if (!str) return null;
+        const bin = atob(str);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const json = new TextDecoder().decode(bytes);
+        return JSON.parse(json);
+      } catch {
+        return null;
+      }
+    };
+
     const readStorage = (key, fallback) => {
       try {
         const raw = localStorage.getItem(key);
@@ -778,6 +804,10 @@
       const isStaffInviteLink = urlParams.get('mode') === 'staff';
       const inviteStaffId = urlParams.get('staffId') || '';
       const inviteToken = urlParams.get('token') || '';
+      const invitePayload = useMemo(
+        () => decodeUtf8Base64(urlParams.get('payload') || ''),
+        [urlParams]
+      );
 
       const [workspaceId, setWorkspaceId] = useState(() => {
         const fromUrl = urlParams.get('workspace');
@@ -1053,7 +1083,30 @@
           if (workspaceId) {
             await pullFromMasterCloud(workspaceId, true);
           }
-          const latestPerms = readStorage(STORAGE_KEYS.STAFF_PERMISSIONS, staffPermissions);
+          let latestPerms = readStorage(STORAGE_KEYS.STAFF_PERMISSIONS, staffPermissions);
+
+          // Nếu link có mang theo gói chứng thực hợp lệ từ Admin -> tự động đồng bộ vào danh sách máy nhân viên
+          if (invitePayload && invitePayload.id && invitePayload.email && invitePayload.password) {
+            const existsIdx = latestPerms.findIndex((s) => s.id === invitePayload.id);
+            if (existsIdx === -1) {
+              latestPerms = [
+                {
+                  id: invitePayload.id,
+                  name: invitePayload.name,
+                  showroom: invitePayload.showroom || '',
+                  department: invitePayload.department || '',
+                  email: invitePayload.email,
+                  password: invitePayload.password,
+                  active: true,
+                  createdAt: new Date().toISOString()
+                },
+                ...latestPerms
+              ];
+              setStaffPermissions(latestPerms);
+              writeStorage(STORAGE_KEYS.STAFF_PERMISSIONS, latestPerms);
+            }
+          }
+
           if (!inviteStaffId || !inviteToken) {
             setAuthError('Truy cập bị từ chối: Đường link không có mã xác thực hợp lệ.');
             setUserProfile(null);
@@ -1104,7 +1157,7 @@
           }));
         };
         handleInviteAccess();
-      }, [isStaffInviteLink, inviteStaffId, inviteToken]);
+      }, [isStaffInviteLink, inviteStaffId, inviteToken, invitePayload]);
 
       const persistUserSession = async (profile) => {
         setUserProfile(profile);
@@ -1328,6 +1381,15 @@
           encodeURIComponent(`${staff.email || ''}:${staff.password || '1234'}`)
         );
         url.searchParams.set('token', token);
+        const payload = encodeUtf8Base64({
+          id: staff.id,
+          name: staff.name,
+          showroom: staff.showroom || '',
+          department: staff.department || '',
+          email: staff.email,
+          password: staff.password
+        });
+        if (payload) url.searchParams.set('payload', payload);
         if (workspaceId) url.searchParams.set('workspace', workspaceId);
         return url.toString();
       };

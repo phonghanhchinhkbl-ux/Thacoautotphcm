@@ -143,14 +143,14 @@
     const urlWs = (typeof window !== 'undefined') ? new URLSearchParams(window.location.search).get('ws') : null;
     if (urlWs) setLS(KEYS.WORKSPACE, urlWs);
 
-    // Kênh đồng bộ P2P Realtime qua GunDB Mesh Relays (hoạt động 100% trên GitHub Pages, không bao giờ lỗi 404/CORS)
+    // Kênh đồng bộ Cloud Realtime mở CORS 100% (kết hợp ntfy.sh JSON stream + GunDB Mesh)
     const GUN_PEERS = [
-      'https://gun-manhattan.herokuapp.com/gun',
-      'https://relay.peer.ooo/gun',
-      'https://peer.wallie.io/gun',
-      'https://gundb-relay-mlccl.ondigitalocean.app/gun'
+      'https://gun-us.herokuapp.com/gun',
+      'https://gun-eu.herokuapp.com/gun',
+      'https://peer.wallie.io/gun'
     ];
-    const DEFAULT_MASTER_BIN_ID = 'thaco_hcm_master_v7';
+    const NTFY_BASE = 'https://ntfy.sh';
+    const DEFAULT_MASTER_BIN_ID = 'thaco_hcm_master_v9';
 
     const makeWorkspaceId = () => {
       const saved = getLS(KEYS.WORKSPACE, '');
@@ -168,7 +168,7 @@
         gunInstance = Gun({ peers: GUN_PEERS, localStorage: false });
       }
       if (!gunRoomNode || gunRoomNode._wsId !== wsId) {
-        gunRoomNode = gunInstance.get('thaco_auto_tphcm_v8').get(wsId);
+        gunRoomNode = gunInstance.get('thaco_auto_tphcm_v9').get(wsId);
         gunRoomNode._wsId = wsId;
       }
       return gunRoomNode;
@@ -333,13 +333,36 @@
 
     async function fetchRemoteWorkspace(wsId) {
       const targetWs = wsId || state.workspaceId || DEFAULT_MASTER_BIN_ID;
+      // 1. Đọc từ kênh Cloud JSON Stream (ntfy.sh cached poll - mở CORS 100%, phản hồi < 300ms)
+      try {
+        const res = await fetch(`${NTFY_BASE}/thaco_sync_${targetWs}/json?poll=1&since=all`, {
+          cache: 'no-store'
+        });
+        if (res.ok) {
+          const text = await res.text();
+          const lines = text.trim().split('\n').filter(Boolean);
+          for (let i = lines.length - 1; i >= 0; i--) {
+            try {
+              const evt = JSON.parse(lines[i]);
+              if (evt && evt.message) {
+                const parsed = JSON.parse(evt.message);
+                if (parsed && typeof parsed === 'object' && (Array.isArray(parsed.docs) || Array.isArray(parsed.perms))) {
+                  return parsed;
+                }
+              }
+            } catch {}
+          }
+        }
+      } catch {}
+
+      // 2. Dự phòng qua GunDB P2P Mesh
       const room = getGunRoom(targetWs);
       if (!room) return null;
       return new Promise((resolve) => {
         let resolved = false;
         const timer = setTimeout(() => {
           if (!resolved) { resolved = true; resolve(null); }
-        }, 2500);
+        }, 1800);
         room.get('snapshot').once((raw) => {
           if (resolved) return;
           resolved = true;
@@ -356,17 +379,24 @@
 
     async function saveRemoteWorkspace(wsId, payload) {
       const targetWs = wsId || (await ensureCloudWorkspace());
-      const room = getGunRoom(targetWs);
-      if (!room) return false;
-      return new Promise((resolve) => {
-        let done = false;
-        const timer = setTimeout(() => {
-          if (!done) { done = true; resolve(true); }
-        }, 1200);
-        room.get('snapshot').put(JSON.stringify(payload), () => {
-          if (!done) { done = true; clearTimeout(timer); resolve(true); }
+      const serialized = JSON.stringify(payload);
+      let ok = false;
+
+      // 1. Đẩy lên kênh Cloud JSON Stream (ntfy.sh)
+      try {
+        const res = await fetch(`${NTFY_BASE}/thaco_sync_${targetWs}`, {
+          method: 'POST',
+          body: serialized
         });
-      });
+        if (res.ok) ok = true;
+      } catch {}
+
+      // 2. Đồng thời phát qua GunDB P2P Mesh
+      const room = getGunRoom(targetWs);
+      if (room) {
+        room.get('snapshot').put(serialized);
+      }
+      return ok;
     }
 
     function startRealtimeListener() {

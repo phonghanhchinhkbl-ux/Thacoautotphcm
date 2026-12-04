@@ -26,26 +26,46 @@
     const THACO_LOGO_BASE64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAX4AAABbCAYAAAEDy95bAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAAIdUAACHVAQSctJ0AABBaSURBVHhe7d0LsB1FmQfwSZCHVty1FB+wtbIqapWU5Vooug+8KyLBcHOm++ReQMBK8VSBElxBcFe8CuuDAqKBeHOne24CJPIIkRQRBFZRAZEyirqCRaGCCluou+IioITn7PRM9z09PV/PzHndnCT/X9W/zjndX39nOBnmnvcJAGAbWHFPos8NQTtOSjHc8+ayOW+yZOYdpTHjrFvyy0w8lV225+x6XxozxVQD36mhLh8iX6ovFeePv8a/tmpMsc/XqmrmjrnZd+XupTFlYk1nvS9m3qDmAQAAthl1P4jJ5frSELh/+ey/fuY8NV4Vm7kvpNhzdr0JNd6IXUg1sE8nVy2au2zYl+3z5n4Qj3+RjfvqmpyvVNWAmjPjvmQ1a8/O7gvZ4yzeXLhsuOepGgAAAACo4d6R8sVVN86jzXokx+TFc3NujHb8UGnOxOfcO5Ms59z2bKnOt9aM10VpxW8l51Ra4kNZzcCYxjYzxuSXC6mqDWdOKMybhxPmso3HD2Qx81y8U890+NaeujnRibLLbp1vHTXeTa3iG+8L1dR3RfZ4GL9n7jIVxT5vs+tUePwZPdNh5mxHr0+ytK7YW4/k7FpqnUKNd1Or+Mb70o43ZLFRY4oZ5/GR3hrFnuPyjvR8vuEqXDwfhPLj2ZzBxK8LNSphdJ6ezRV6ilPmLrsZi/bMatzxUP5LNm4zcxQubk7nitvE5e16FgAAAAAAAAAABkW91cVku5I/SVV8AsmXgmQBOe6tT9lzdsLoA7qiokbcrSvKzHP9qo6L4pNfZr3LjNelrrYvw7zxuXhCj9b/xzatcan3R6mc8Y17yDrfWjM+iAwM1dCM1b3IYl+umrOZF1gUXw2TN2XjLLpBj3SYF1kUJvJXuewevp7ueEvwfExcoEdyvvVK1VxPqIZmzBdlPHp14XJbLilets77+Gq4PCcbd2989cY6leOuWqZHyj18Pd3xkb/xC5zDjjlPxZ53Nanh4sFsnMmNeiQIJta9ce7VLVsoVtb2VO9DVWNc/lKPbMc3PotPo2tSZly9gmXOU7FrfbGpd2Nmn06ZWphe/4V0vbWNVGy+G5/Jn5fW2eFyq64cAOqlNd/LbWbcN6/Yc2qP4/KZ9HJn40N5VzZncDFdmFfh8X16NsfiFel4p685T0XJd47OGJdXZ+O2w1YfkM0xeYwe6eCzb0l7PJLOW9sk/5weBsd0BQAAAAAAAAAAAAAAAAAAAMDOKVkQrLrvokIAdnhTyW7BF36UFMLi57L3FcEQdfPu8qapRLz7z6ctflKqNfHh0e/I+iZh8iTdRb2Bjq5pmqb+7dtvCz55a1JI015N6wy3vt8oS1f/EznXNDy+JOszctwN9Wlal2m48zPx20JNGJ9RuKwyuWEXXd3h1nDxOT1TdnD016V6xR1TeedFL8zmKAd96ZXlNeJcPet3+o3TwUdvTApR3ifeUOoXrn1JNmdza+o0qZ97u7GJ87ZjV6E2TdXnjxQuRWnNSGq6kW5dt3GFMv+Tb8LE4XqmfF32Tml/R5lJL9we9s9H+JhPgJhQH8OxnfjVXwUf2pQU4rL7qbjfq+bO12lS3+/O30Qva+Zd041067qNzZ1rxe8ODlv9N4W4NSw9Uiq97Pxja/cIJtL/gUwUt8dSuW82XoVFnyqsqdr5l1/xbLD8yqQQH7unijpyGu5ctWZ/cbHza003smldpuJujzveTbj8tLcHk9empzOlMPFkelqsVbjYVBrnUn2zZbmHCvXJqXHPh1+OuCwpxXB7+GI+kkbNMXF/KWSd/ETWw9Xvzq/C5dfS0/LtFIrr09Ny/UhqupFN6zKend8de+/0K7LxKqF4qrBGfVJs/2jXwlg3acXv0p3VXa8tZE2TMPGvukvRstmkEPXlmAbVpyrq08sKix8l56vSmnlHtpbS7c6vFOq7DAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABALy657/ziV5T/Yj89A7CDW3FPUgi+0Al2Cl+465nCd/N/9gf5zh/G/m+YhgGwvzpuEKnTTX27h+92nJzaLWDx0+Q6X7h4UK/uYNFxZG1dQnGg7tDMeXfsE5x7Z1KI3c+Hx9ON6gy7dhCxVf2Ogi9c/Emv3oaoDesndbqpd2tNuLxNV5RR9U1jMPFJcr5plqzaR3eq5/4wxcdvebbQi8uf6sqiUdn5qblusk1RG9RP6jSt59FjpVo7FCYvI2ubxqDmuk0TZ37zrOCsW5JC2Oz7GvUahZ1/8cxe5Fw3YfKYrNdIYfFvChvpY9dU1RlN6semXlCqC+V5hctc/EFXd9jzJvuftKueLeNx8SeMmDgzG7fHVEKxMhv3acd3ltY04f4qy0e+/oNs3O3Vjrdm47Z+d36fpnVKOz6tVN+K99azZdS/K5ff0bMjpNedn8kvV8atp7g17Zl3k+P7rtw9Gzfc+UNnX65naK3pt6Y70QNzMb/J5fZpots1p153f3Dq5qQQ4z2XvKzUz70rNQo7P5e3F2rVv28dJj9cWNOOH9IzI6TXnb/buMam9vDWhGKxd06pmutGL326XeP+JNEHv3qGnsm5/dyeI3Hkl3cVatnM6/RMNXsNdn6LO8/iQ/RMzp0PZ96sZ8pzveqlTzdrjr16a3D8NUkhJVMLSz1D+TE9iZ1/qLbFzt+KX1yad3+PqxW/rVRj+Mar2L/HpX6fS+mlT9M149GLSr/HdfS6vfRskfplQ1/fkdz55QF6xq/8yzk70M5fp6qe+m2rJgmjk7P1pXH5wWzcZ5nYr1DP5R+zcXtMpYmma45en+7sTqq4fbn4WTbu7vxczGbjPnatik/TOoXFslDL5F/0jB8TtxbW8PiHemaEzPfOz2bfX5rrJgoX3yyNM6n+O8o/jsblxvS0WOvb+VVYfFV6Wu4Txjemp+V6yhHrDiz9GJ16UU7hzrNZVVF3idSLadSc+2N0+Q/plet8mtYprZnyX2EWPZKelm+nLPL36WmxnsvVutsIme+d3x1Xfx6ruPVcbMh+MtQd7yZsNn/O2fz0f69h8eNZH9fEmsRJ5ylMqk9VelljwuS92XqKW1vHre82I2k+d34mLifHq6j759QaLp4ojTeNQT0f3U0oPL609GuM6rdxFSa+RfapyviFe2Y/jk3N1aVKN7UKj84orWkaJq/TXUZMfp9yw1x87JqqOoOqd8fGVi3KxutweUVhnfktXoWLS9M/sw+l4/QNnyWdV3dnDva8MKOeaVJvpeDxVnq9jnrBjcU3BUvFa/TKMns7VUK5Xs+U55rGUM94qfv8VI0JF5/R1dXcdU0xcX762OvX6Rr6NpqLus2ji/UqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABo4It3Lw4uvjepzOe2PKyrAQBgu3b+j1cGF/wkqcwp1z8etOMkCOWjwdjUHnolwHaGRWMBj6KRTr+onnZ61YpfTPajcujK3fWq3u0f7Rq017w+YPKkNNcGYXR3dhDqNWo9k5el2zcZjEevTq9hQX5FjSwIlsT7pLdBK2hF64K2/CF5Hd0kjJ7M+qjbqxUdHPCZvfR1Dd+5W64N/mNLUpkTNj5b2uZeDv6hPKqwb7jpF9VzlFJlPNozCMWBAZcXpfvCltLt3Uu4/HHAxEx63ZNBuPrv9DXt5Lg4hbyxRil9SRaQPe30ojX9xvS2e57sR4XJ54L27Gv16u6w+FGy5zCi/ptYdJW+5jImvkWuG2bUNoXi83oLBu9Tt/93MHVHUpkjLnvMv21r/153aobH02Qvk35RPUcprpY8m6wbdri8XW/BTggH/u77t9N7ulSfJjlsuvnBvzV7MNljvmJ709RuZM18hokn9dYMzie+/WiapDITs+kjEWJ77CwVB+mO9XDg7+DiZ2TNfIWJp9JHbS/QW7MTaclj04dAv+sqTJQf8tqh1lSF6mGnLwM+8IfRB8geJqF8PL2H/jQ5ZxLGTHerxuTPyfVu8ut7OH1o/MtG4fEDtf+GKmHU2U4mN5I1bnj8THrafFtUePy/2T1nqp8bPnOo3qL+nLxhUfDRm58KPnZz4s9NzwcfuX7/rJ7LP5LbYyeUn85q62zrAz/1/6A34v/IHiZcPEGvq4gxHv8D2ZOM/H1pv6nOw432cRUuhd4iqMTi35A3oEm3qB52+jLAA/9ScTy53k5mcpd0Z9pKzpuE4vS81mshuc4OE7fq2t6w6DiyrwkTZ+rK+n8jJr+hK3s3mT6q4PGfyf4mXGzS1f057YakNidtfpGuzrHoBnKb7ISz63W137Y+8HejJTjZYy7iAl3ZPRZLuqeVYGqhru4dV38IiN4mXP5UV0Kl+T7wDztNtKKIXGui7rW6O6l6GEnVmvD4El1ZNrlqEbnGznyirt+OeqF3EJi4kOxvog6+/Thx0z8GJ1+X1OTpYOLqF+oVRUzG5HbZCeW9upqGA3+uLe+ie87lXbqyP2rfpPubPKQrodLOduAP5ZXkOhMmfqsry3hc/VRWGH1XVxZtbwf+Q+RLdWV/uDyH7G/Sz4H/hGvC4MSNSWVO2PgHXe3HxOHkttlRT5H43iWFA3+u7sDPZl6nK/tH9e8EB/5GdqYDP5e3kWvs1FHv+abWmTDxI13ZgQM/nV4P/MuvnAmOvTqpzPIrH9fV9dRbDqnts6Me8U1cVH7kgAN/Dgf+7cx8H/iXitf0HPUuGqqnHR8m/oesH0ZK71iZ3IWsszMIYcULYOoFTYOat8Nk/iJov5i8huxv0suB/6j1m4JjvpJU5qj1/6mrm1Of46C20c3YhkV6Ra7uwK/69kq9Q4XqaacbQ32OX9xK99Rh8t91ZX+Wrn4v2b8THPgb2fFf3F2Q7nTV/43DCBePBZMbdtHboA6C1dvA5dYgXPO3uro76gDBov8i+5rYB/7scwhEjZ2+PnA1tTB7VwzV1w6X5+kFzRx5+a+C91+eVOaISzfraiP9949XkNffa1rW89VcnE7WmLD4uTSHZC92N6XebhtOLyb72WEx/dSiz3Dv8X+Y7mklFMf39QIvX3MQ2beYW3Q1VNrRD/ztmneWDDNcPhOMrcrvITL5WbJmvhKK+7PtUMZn/5msme90cxCYWPOn4PBLk8pMrDlNV+fUbc/j6ndk9RoeH5lfSfZH7i9kzbDTWv2mfBsaGuaBvxXvTfec5zAR6i2CSjvqgT+7F5ze26JqTFi8Rlf3jovPk73tLJWvzGuj75Pz8xFXk+0eZpasfZXekmqHrvur9CD7ZLBsNqnM3IFYm48PqXExq68tvT1r3vI7yGSfMJ55s77m5oZ54Fd47dMwww2TZ+stgVo74oF/8Yq9yDk7XH4tqx0EFp9JXoed8ejtunphet0bs0cDVN0gw8WDc390fLg4Kz1ozs+jIhY/kn09RlOTG9KDd3pQr8sysZ9ekVuy6lXk9Q8jXH5dX2uuLb+Yjg3+9lQvLrfE94Kxtb1/mdywD/zGYfKAdL+q/rDYwCIeC8LoZH3NAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwbEHw/5M7I5PQHxdaAAAAAElFTkSuQmCC';
 
     const PHU_NHUAN_LOGO_SVG = `
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
-        <svg width="54" height="44" viewBox="0 0 120 96" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M12 64C26 32 58 14 96 14C72 28 54 46 42 74C32 68 22 65 12 64Z" fill="#0072BC"/>
-          <path d="M36 78C50 48 76 30 112 28C88 42 72 58 62 84C53 80 44 78 36 78Z" fill="#00AEEF"/>
-          <path d="M8 82C38 76 74 78 112 86C74 84 40 84 8 82Z" fill="#00549A"/>
-        </svg>
-        <div style="font-family:'Times New Roman',Times,serif;line-height:1.15;">
-          <div style="font-size:10.5pt;font-weight:bold;color:#00549A;letter-spacing:0.3px;">CÔNG TY CỔ PHẦN</div>
-          <div style="font-size:13pt;font-weight:bold;color:#0072BC;letter-spacing:0.5px;">DỊCH VỤ PHÚ NHUẬN</div>
+      <div style="width:74px;height:74px;background:#FFF469;border:2.5px solid #004A99;border-radius:12px;padding:3px;box-shadow:1px 2px 4px rgba(0,0,0,0.18);display:flex;flex-direction:column;align-items:center;justify-content:space-between;box-sizing:border-box;flex-shrink:0;">
+        <div style="width:100%;height:100%;border:1px solid #004A99;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px;box-sizing:border-box;">
+          <svg width="56" height="38" viewBox="0 0 110 74" xmlns="http://www.w3.org/2000/svg">
+            <ellipse cx="55" cy="37" rx="50" ry="33" fill="none" stroke="#D4AF37" stroke-width="2.5"/>
+            <ellipse cx="55" cy="37" rx="34" ry="33" fill="none" stroke="#D4AF37" stroke-width="2"/>
+            <ellipse cx="55" cy="37" rx="16" ry="33" fill="none" stroke="#D4AF37" stroke-width="2"/>
+            <line x1="5" y1="37" x2="105" y2="37" stroke="#D4AF37" stroke-width="2"/>
+            <path d="M12 22 Q55 28 98 22" fill="none" stroke="#D4AF37" stroke-width="2"/>
+            <path d="M12 52 Q55 46 98 52" fill="none" stroke="#D4AF37" stroke-width="2"/>
+            <rect x="14" y="25" width="82" height="24" rx="4" fill="#FFF469" opacity="0.92"/>
+            <text x="55" y="45" text-anchor="middle" font-family="'Times New Roman', serif" font-weight="900" font-size="25" letter-spacing="1">
+              <tspan fill="#003893">M</tspan><tspan fill="#E30613">S</tspan><tspan fill="#003893">C</tspan>
+            </text>
+          </svg>
+          <div style="font-family:'Times New Roman',Times,serif;font-weight:900;font-size:9.5pt;color:#003893;letter-spacing:0.6px;line-height:1;margin-top:2px;">MASECO</div>
         </div>
       </div>
     `;
 
+    const isDieuBangEntity = (entityId, entityName) => {
+      const upper = (entityName || '').toUpperCase();
+      return entityId === 'dieu_bang' || upper.includes('DIỆU BẰNG');
+    };
+
+    const isPhuNhuanEntity = (entityId, entityName) => {
+      const upper = (entityName || '').toUpperCase();
+      return entityId === 'phu_nhuan' || upper.includes('PHÚ NHUẬN') || upper.includes('MASECO');
+    };
+
     const getEntityLogoHTML = (entityId, entityName, isHeader = false) => {
-      const isPhuNhuan = entityId === 'phu_nhuan' || (entityName || '').toUpperCase().includes('PHÚ NHUẬN');
-      if (isPhuNhuan && !isHeader) return PHU_NHUAN_LOGO_SVG;
-      const style = isHeader
-        ? 'height:26px;width:auto;display:block;'
-        : 'height:44px;width:auto;margin-left:-8px;margin-bottom:4px;display:block;';
-      return `<img src="${THACO_LOGO_BASE64}" alt="THACO AUTO" style="${style}" />`;
+      if (isHeader) {
+        return `<img src="${THACO_LOGO_BASE64}" alt="THACO AUTO" style="height:26px;width:auto;display:block;" />`;
+      }
+      if (isDieuBangEntity(entityId, entityName)) {
+        return '';
+      }
+      if (isPhuNhuanEntity(entityId, entityName)) {
+        return PHU_NHUAN_LOGO_SVG;
+      }
+      return `<img src="${THACO_LOGO_BASE64}" alt="THACO AUTO" style="height:44px;width:auto;margin-left:-8px;margin-bottom:4px;display:block;" />`;
     };
 
     const generateDocCode = (docType) => {
@@ -153,7 +173,7 @@
     };
 
     // =========================================================================
-    // 3. TIỆN ÍCH ĐỊNH DẠNG & HỘP THOẠI TÙY CHỈNH (KHÔNG DÙNG PROMPT TRÌNH DUYỆT)
+    // 3. TIỆN ÍCH ĐỊNH DẠNG & HỘP THOẠI TÙY CHỈNH
     // =========================================================================
     const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     const parseNum = (v) => { const n = Number(String(v || '').replace(/[^\d]/g, '')); return isNaN(n) ? 0 : n; };
@@ -302,18 +322,34 @@
       `;
 
       if (docType === 'proposal') {
+        const isPN = isPhuNhuanEntity(ent.id, ent.name);
+        const headerBlockHTML = isPN
+          ? `
+            <div class="flex items-center gap-4">
+              ${logoHTML}
+              <div class="text-[12pt] leading-snug">
+                <div class="font-bold uppercase">${esc(ent.name)}</div>
+                <div>Địa chỉ: ${esc(addr)}</div>
+                <div>MST: <span class="font-bold">${esc(tax)}</span></div>
+              </div>
+            </div>
+          `
+          : `
+            <div>
+              ${logoHTML}
+              <div class="text-[12pt] leading-snug ${logoHTML ? 'mt-1' : ''}">
+                <div>${esc(ent.name)}</div>
+                <div>${esc(addr)}</div>
+                <div>MST: ${esc(tax)}</div>
+              </div>
+            </div>
+          `;
+
         return `
           <div class="a4-sheet bg-white text-black mx-auto shadow-lg border border-slate-200"
                style="font-family:'Times New Roman',Times,serif;width:210mm;min-height:296mm;padding:15mm 18mm;box-sizing:border-box;font-size:13pt;line-height:1.45;color:#000;">
             <div class="mb-4 flex justify-between items-start gap-4">
-              <div>
-                ${logoHTML}
-                <div class="text-[12pt] leading-snug mt-1">
-                  <div>${esc(ent.name)}</div>
-                  <div>${esc(addr)}</div>
-                  <div>MST: ${esc(tax)}</div>
-                </div>
-              </div>
+              ${headerBlockHTML}
               <div class="text-right text-[10.5pt] leading-snug shrink-0 pt-1">
                 <div class="font-bold">Mã phiếu: ${esc(displayCode)}</div>
               </div>
@@ -338,19 +374,34 @@
       const items = data.items || [];
       const total = items.reduce((s, it) => s + parseNum(it.amount), 0);
       const words = readMoneyWords(total);
+      const isPNPay = isPhuNhuanEntity(ent.id, ent.name);
+      const headerPayHTML = isPNPay
+        ? `
+          <div class="flex items-center gap-4">
+            ${logoHTML}
+            <div class="text-[11.5pt] leading-snug">
+              <div class="font-bold uppercase">${esc(ent.name)}</div>
+              <div>Địa chỉ: ${esc(addr)}</div>
+              <div>MST: <span class="font-bold">${esc(tax)}</span></div>
+            </div>
+          </div>
+        `
+        : `
+          <div>
+            ${logoHTML}
+            <div class="text-[11.5pt] leading-snug ${logoHTML ? 'mt-1' : ''}">
+              <div>${esc(ent.name)}</div>
+              <div>${esc(addr)}</div>
+              <div>MST: ${esc(tax)}</div>
+            </div>
+          </div>
+        `;
 
       return `
         <div class="a4-sheet bg-white text-black mx-auto shadow-lg border border-slate-200"
              style="font-family:'Times New Roman',Times,serif;width:210mm;min-height:296mm;padding:13mm 15mm;box-sizing:border-box;font-size:12pt;line-height:1.38;color:#000;">
           <div class="mb-3 flex justify-between items-start gap-4">
-            <div>
-              ${logoHTML}
-              <div class="text-[11.5pt] leading-snug mt-1">
-                <div>${esc(ent.name)}</div>
-                <div>${esc(addr)}</div>
-                <div>MST: ${esc(tax)}</div>
-              </div>
-            </div>
+            ${headerPayHTML}
             <div class="text-right text-[10.5pt] leading-snug shrink-0 pt-1">
               <div class="font-bold">Mã phiếu: ${esc(displayCode)}</div>
             </div>
@@ -596,7 +647,6 @@
       render();
     };
 
-    // Modal thêm Pháp nhân mới
     window.openAddEntityModal = (targetForm) => {
       document.getElementById('modal-root').innerHTML = `
         <div class="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
@@ -709,7 +759,6 @@
       showToast('Đã sao chép Link tự động đăng nhập của ' + s.name + '!');
     };
 
-    // Modal Cấp lại mật khẩu nhân viên
     window.openResetStaffModal = (id) => {
       const s = state.perms.find(x => x.id === id);
       if (!s) return;
@@ -776,7 +825,6 @@
       render();
     };
 
-    // Modal Đổi mật khẩu Admin
     window.openAdminPassModal = () => {
       document.getElementById('modal-root').innerHTML = `
         <div class="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
